@@ -1,0 +1,107 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Project {
+  id                 String              @id @default(cuid())
+  name               String
+  plannedReleaseDate DateTime?
+  status             String              @default("DRAFT")
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  tracks        Track[]
+  collaborators Collaborator[]
+  agreements    AgreementVersion[]
+  auditEvents   AuditEvent[]
+}
+
+model Collaborator {
+  id        String   @id @default(cuid())
+  projectId String
+  artistName String
+  legalName String?
+  email     String?
+  createdAt DateTime @default(now())
+
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  contributions Contribution[]
+  signatures    AgreementSignature[]
+
+  @@unique([projectId, artistName])
+}
+
+model Track {
+  id                 String   @id @default(cuid())
+  projectId          String
+  title              String
+  artistDisplayName  String
+  sortOrder          Int      @default(0)
+  createdAt          DateTime @default(now())
+
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  contributions Contribution[]
+
+  @@unique([projectId, title])
+}
+
+model Contribution {
+  id             String @id @default(cuid())
+  trackId        String
+  collaboratorId String
+  role           String
+
+  track        Track        @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  collaborator Collaborator @relation(fields: [collaboratorId], references: [id], onDelete: Cascade)
+
+  @@unique([trackId, collaboratorId, role])
+}
+
+model AgreementVersion {
+  id           String   @id @default(cuid())
+  projectId    String
+  version      Int
+  status       String   @default("DRAFT")
+  snapshotJson String
+  contentHash  String?
+  createdAt    DateTime @default(now())
+
+  project    Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  signatures AgreementSignature[]
+  auditEvents AuditEvent[]
+
+  @@unique([projectId, version])
+}
+
+model AgreementSignature {
+  id                String    @id @default(cuid())
+  agreementVersionId String
+  collaboratorId    String
+  signerName        String
+  signerEmail       String?
+  signatureData     String?
+  signedAt          DateTime?
+  createdAt         DateTime  @default(now())
+
+  agreementVersion AgreementVersion @relation(fields: [agreementVersionId], references: [id], onDelete: Cascade)
+  collaborator     Collaborator    @relation(fields: [collaboratorId], references: [id])
+}
+
+model AuditEvent {
+  id                String   @id @default(cuid())
+  projectId         String
+  agreementVersionId String?
+  actorName         String
+  action            String
+  detailsJson       String?
+  createdAt         DateTime @default(now())
+
+  project           Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agreementVersion  AgreementVersion? @relation(fields: [agreementVersionId], references: [id])
+}
