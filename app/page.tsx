@@ -1,321 +1,706 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
-const collaborators = ["Yung Shugo", "STXPHNE", "Lino_Killa Beat", "AxL"];
-
-const roleWeights = {
-  lyrics: { label: "Lyrics & performance", weight: 40 },
-  production: { label: "Production", weight: 30 },
-  mixing: { label: "Mixing", weight: 20 },
-  mastering: { label: "Mastering", weight: 10 },
+const ROLE_WEIGHTS: Record<string, number> = {
+  lyrics: 40,
+  production: 30,
+  mixing: 20,
+  mastering: 10,
 };
 
-type RoleKey = keyof typeof roleWeights;
+const ROLES = ["lyrics", "production", "mixing", "mastering"];
+
+type Contribution = {
+  id?: string;
+  collaboratorId: string;
+  role: string;
+  collaborator: {
+    artistName: string;
+  };
+};
 
 type Track = {
-  id: number;
+  id: string;
   title: string;
-  artist: string;
-  roles: Record<RoleKey, string[]>;
+  artistDisplayName: string;
+  contributions: Contribution[];
 };
 
-const initialTracks: Track[] = [
-  {
-    id: 1,
-    title: "golddigger",
-    artist: "STXPHNE",
-    roles: {
-      lyrics: ["STXPHNE"],
-      production: ["Lino_Killa Beat"],
-      mixing: ["STXPHNE", "Yung Shugo"],
-      mastering: ["Yung Shugo"],
-    },
-  },
-  {
-    id: 2,
-    title: "school kidd",
-    artist: "STXPHNE",
-    roles: {
-      lyrics: ["STXPHNE"],
-      production: ["Yung Shugo"],
-      mixing: ["Yung Shugo"],
-      mastering: ["Yung Shugo"],
-    },
-  },
-  {
-    id: 3,
-    title: "still dgaf",
-    artist: "AxL & STXPHNE",
-    roles: {
-      lyrics: ["AxL", "STXPHNE"],
-      production: ["Yung Shugo", "Lino_Killa Beat"],
-      mixing: ["Yung Shugo"],
-      mastering: ["Yung Shugo"],
-    },
-  },
-  {
-    id: 4,
-    title: "apple pay",
-    artist: "STXPHNE",
-    roles: {
-      lyrics: ["STXPHNE"],
-      production: ["Yung Shugo"],
-      mixing: ["STXPHNE", "Yung Shugo"],
-      mastering: ["Yung Shugo"],
-    },
-  },
-  {
-    id: 5,
-    title: "rstfr!",
-    artist: "STXPHNE",
-    roles: {
-      lyrics: ["STXPHNE"],
-      production: ["Yung Shugo"],
-      mixing: ["STXPHNE", "Yung Shugo"],
-      mastering: ["Yung Shugo"],
-    },
-  },
-];
+type Collaborator = {
+  id: string;
+  artistName: string;
+  legalName?: string | null;
+  email?: string | null;
+};
 
-// Distributes each role's weight in whole numbers.
-// Any remainder is assigned one point at a time.
-function calculateSplits(roles: Track["roles"]) {
+type Project = {
+  id: string;
+  name: string;
+  status: string;
+  tracks: Track[];
+  collaborators: Collaborator[];
+};
+
+function calculateSplits(contributions: Contribution[]) {
   const totals: Record<string, number> = {};
-  let assignedWeight = 0;
-  const missingRoles: string[] = [];
 
-  Object.entries(roleWeights).forEach(([key, role]) => {
-    const members = roles[key as RoleKey];
-    if (members.length === 0) {
-      missingRoles.push(role.label);
-      return;
+  for (const role of ROLES) {
+    const members = contributions.filter((c) => c.role === role);
+    if (!members.length) continue;
+
+    const share = ROLE_WEIGHTS[role] / members.length;
+
+    for (const member of members) {
+      const name = member.collaborator.artistName;
+      totals[name] = (totals[name] || 0) + share;
     }
+  }
 
-    assignedWeight += role.weight;
-
-    const base = Math.floor(role.weight / members.length);
-    const remainder = role.weight % members.length;
-
-    members.forEach((member, index) => {
-      totals[member] =
-        (totals[member] || 0) + base + (index < remainder ? 1 : 0);
-    });
-  });
-
-  return { totals, assignedWeight, missingRoles };
+  return totals;
 }
 
 export default function Home() {
-  const [tracks, setTracks] = useState(initialTracks);
-  const [storageReady, setStorageReady] = useState(false);
+  const [project, setProject] = useState<Project | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
+  const [savingTrackId, setSavingTrackId] = useState<string | null>(null);
+  const [saveMessage, setSaveMessage] = useState("");
+  const [collaboratorForm, setCollaboratorForm] = useState({
+    artistName: "",
+    legalName: "",
+    email: "",
+  });
+  const [editingCollaboratorId, setEditingCollaboratorId] = useState<
+    string | null
+  >(null);
+  const [savingCollaborator, setSavingCollaborator] = useState(false);
+  const [collaboratorMessage, setCollaboratorMessage] = useState("");
 
-  // Load saved project data when the app opens
   useEffect(() => {
-    try {
-      const savedTracks = localStorage.getItem("sls-project-v1");
+    async function fetchProject() {
+      try {
+        const response = await fetch("/api/projects");
 
-      if (savedTracks) {
-        setTracks(JSON.parse(savedTracks));
+        if (!response.ok) throw new Error("Failed to load projects.");
+
+        const projects: Project[] = await response.json();
+        const sls = projects.find((item) => item.name === "SLS");
+
+        if (!sls) throw new Error("SLS project not found.");
+
+        setProject(sls);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Something went wrong.");
+      } finally {
+        setLoading(false);
       }
-    } catch (error) {
-      console.error("Could not load saved SLS project:", error);
-    } finally {
-      setStorageReady(true);
     }
+
+    fetchProject();
   }, []);
 
-  // Save changes whenever track data changes
-  useEffect(() => {
-    if (!storageReady) return;
+  function updateTrack(trackId: string, updater: (track: Track) => Track) {
+    setProject((current) => {
+      if (!current) return current;
 
-    try {
-      localStorage.setItem("sls-project-v1", JSON.stringify(tracks));
-    } catch (error) {
-      console.error("Could not save SLS project:", error);
-    }
-  }, [tracks, storageReady]);
-
-  function toggleContributor(trackId: number, role: RoleKey, person: string) {
-    setTracks((current) =>
-      current.map((track) => {
-        if (track.id !== trackId) return track;
-
-        const currentMembers = track.roles[role];
-
-        const updatedMembers = currentMembers.includes(person)
-          ? currentMembers.filter((member) => member !== person)
-          : [...currentMembers, person];
-
-        return {
-          ...track,
-          roles: {
-            ...track.roles,
-            [role]: updatedMembers,
-          },
-        };
-      }),
-    );
+      return {
+        ...current,
+        tracks: current.tracks.map((track) =>
+          track.id === trackId ? updater(track) : track,
+        ),
+      };
+    });
   }
 
-  return (
-    <main className="min-h-screen bg-zinc-950 text-white p-6 md:p-10">
-      <div className="max-w-6xl mx-auto">
-        <header className="flex justify-between items-center mb-10">
-          <div>
-            <p className="text-sm text-zinc-400">PROJECT MANAGEMENT</p>
-            <h1 className="text-4xl font-bold mt-2">SLS</h1>
-            <p className="text-zinc-400 mt-1">Split Agreement Management</p>
-          </div>
-          <span className="border border-zinc-700 rounded-full px-4 py-2 text-sm">
-            {storageReady ? "Saved locally" : "Loading project..."}
-          </span>
-        </header>
+  function addContribution(trackId: string) {
+    if (!project) return;
 
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-10">
-          {[
-            ["Tracks", "05"],
-            ["Collaborators", "04"],
-            ["Planned release", "20 Nov 2026"],
-          ].map(([label, value]) => (
-            <div key={label} className="bg-zinc-900 rounded-xl p-5">
-              <p className="text-zinc-400 text-sm">{label}</p>
-              <p className="text-2xl font-bold mt-2">{value}</p>
+    const firstCollaborator = project.collaborators[0];
+
+    if (!firstCollaborator) return;
+
+    updateTrack(trackId, (track) => ({
+      ...track,
+      contributions: [
+        ...track.contributions,
+        {
+          collaboratorId: firstCollaborator.id,
+          role: "lyrics",
+          collaborator: {
+            artistName: firstCollaborator.artistName,
+          },
+        },
+      ],
+    }));
+  }
+
+  function removeContribution(trackId: string, index: number) {
+    updateTrack(trackId, (track) => ({
+      ...track,
+      contributions: track.contributions.filter((_, i) => i !== index),
+    }));
+  }
+
+  function changeContribution(
+    trackId: string,
+    index: number,
+    field: "collaboratorId" | "role",
+    value: string,
+  ) {
+    if (!project) return;
+
+    updateTrack(trackId, (track) => ({
+      ...track,
+      contributions: track.contributions.map((contribution, i) => {
+        if (i !== index) return contribution;
+
+        if (field === "collaboratorId") {
+          const collaborator = project.collaborators.find(
+            (item) => item.id === value,
+          );
+
+          if (!collaborator) return contribution;
+
+          return {
+            ...contribution,
+            collaboratorId: value,
+            collaborator: {
+              artistName: collaborator.artistName,
+            },
+          };
+        }
+
+        return {
+          ...contribution,
+          role: value,
+        };
+      }),
+    }));
+  }
+
+  async function saveTrack(track: Track) {
+    if (!project) return;
+
+    setSavingTrackId(track.id);
+    setSaveMessage("");
+    setError("");
+
+    try {
+      const response = await fetch(`/api/tracks/${track.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          artistDisplayName: track.artistDisplayName,
+          contributions: track.contributions.map((contribution) => ({
+            collaboratorId: contribution.collaboratorId,
+            role: contribution.role,
+          })),
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Failed to save track.");
+      }
+
+      setProject((current) => {
+        if (!current) return current;
+
+        return {
+          ...current,
+          tracks: current.tracks.map((item) =>
+            item.id === track.id ? result : item,
+          ),
+        };
+      });
+
+      setEditingTrackId(null);
+      setSaveMessage(`${track.title} saved successfully.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed.");
+    } finally {
+      setSavingTrackId(null);
+    }
+  }
+
+  async function saveCollaborator(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (!project) return;
+
+    setSavingCollaborator(true);
+    setError("");
+    setCollaboratorMessage("");
+
+    const isEditing = editingCollaboratorId !== null;
+
+    try {
+      const response = await fetch(
+        isEditing
+          ? `/api/collaborators/${editingCollaboratorId}`
+          : "/api/collaborators",
+        {
+          method: isEditing ? "PUT" : "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(collaboratorForm),
+        },
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Failed to save collaborator.");
+      }
+
+      setProject((current) => {
+        if (!current) return current;
+
+        return {
+          ...current,
+          collaborators: isEditing
+            ? current.collaborators.map((item) =>
+                item.id === result.id ? result : item,
+              )
+            : [...current.collaborators, result],
+          tracks: current.tracks.map((track) => ({
+            ...track,
+            contributions: track.contributions.map((contribution) =>
+              contribution.collaboratorId === result.id
+                ? {
+                    ...contribution,
+                    collaborator: { artistName: result.artistName },
+                  }
+                : contribution,
+            ),
+          })),
+        };
+      });
+
+      setCollaboratorForm({
+        artistName: "",
+        legalName: "",
+        email: "",
+      });
+
+      setEditingCollaboratorId(null);
+
+      setCollaboratorMessage(
+        isEditing
+          ? "Collaborator updated successfully."
+          : "Collaborator added successfully.",
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not save collaborator.",
+      );
+    } finally {
+      setSavingCollaborator(false);
+    }
+  }
+
+  function editCollaborator(collaborator: Collaborator) {
+    setEditingCollaboratorId(collaborator.id);
+
+    setCollaboratorForm({
+      artistName: collaborator.artistName,
+      legalName: collaborator.legalName || "",
+      email: collaborator.email || "",
+    });
+
+    setCollaboratorMessage("");
+    setError("");
+  }
+
+  function cancelCollaboratorEdit() {
+    setEditingCollaboratorId(null);
+
+    setCollaboratorForm({
+      artistName: "",
+      legalName: "",
+      email: "",
+    });
+  }
+
+  if (loading) return <main style={{ padding: 40 }}>Loading SLS...</main>;
+
+  if (error && !project) {
+    return <main style={{ padding: 40 }}>Error: {error}</main>;
+  }
+
+  if (!project) return <main style={{ padding: 40 }}>Project not found.</main>;
+
+  return (
+    <main
+      style={{
+        maxWidth: 1000,
+        margin: "0 auto",
+        padding: "40px 20px",
+      }}
+    >
+      <header style={{ marginBottom: 40 }}>
+        <h1 style={{ fontSize: 32 }}>SLS Collaborator Agreements</h1>
+        <h2 style={{ fontSize: 24 }}>{project.name}</h2>
+        <p>Status: {project.status}</p>
+      </header>
+
+      <section style={{ marginBottom: 40 }}>
+        <h2>Collaborators</h2>
+
+        <div style={{ display: "grid", gap: 16, marginBottom: 24 }}>
+          {project.collaborators.map((collaborator) => (
+            <div
+              key={collaborator.id}
+              style={{
+                border: "1px solid #888",
+                borderRadius: 8,
+                padding: 16,
+              }}
+            >
+              <strong>{collaborator.artistName}</strong>
+
+              {collaborator.legalName && (
+                <p>Legal name: {collaborator.legalName}</p>
+              )}
+
+              {collaborator.email && <p>Email: {collaborator.email}</p>}
+
+              <button
+                onClick={() => editCollaborator(collaborator)}
+                style={{ padding: "8px 12px", marginTop: 8 }}
+              >
+                Edit collaborator
+              </button>
             </div>
           ))}
-        </section>
-
-        <section className="mb-8 bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-          <h2 className="font-semibold text-lg mb-3">Contribution weighting</h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {Object.entries(roleWeights).map(([key, role]) => (
-              <div key={key} className="bg-zinc-800 rounded-lg p-3">
-                <p className="text-sm text-zinc-400">{role.label}</p>
-                <p className="text-xl font-bold">{role.weight}%</p>
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-zinc-500 mt-3">
-            Shared roles are divided equally among their contributors.
-          </p>
-        </section>
-
-        <div className="flex justify-between items-center mb-5">
-          <h2 className="text-xl font-semibold">Track editor</h2>
-          <span className="text-sm text-zinc-400">
-            Master revenue · DistroKid
-          </span>
         </div>
 
-        <div className="space-y-6">
-          {tracks.map((track) => {
-            const result = calculateSplits(track.roles);
-            const valid = result.assignedWeight === 100;
+        <h3>
+          {editingCollaboratorId ? "Edit collaborator" : "Add collaborator"}
+        </h3>
+
+        <form
+          onSubmit={saveCollaborator}
+          style={{
+            display: "grid",
+            gap: 12,
+            maxWidth: 450,
+          }}
+        >
+          <label>
+            Artist name *
+            <input
+              required
+              value={collaboratorForm.artistName}
+              onChange={(e) =>
+                setCollaboratorForm((current) => ({
+                  ...current,
+                  artistName: e.target.value,
+                }))
+              }
+              placeholder="e.g. Yung Shugo"
+              style={{ display: "block", width: "100%", padding: 8 }}
+            />
+          </label>
+
+          <label>
+            Legal name
+            <input
+              value={collaboratorForm.legalName}
+              onChange={(e) =>
+                setCollaboratorForm((current) => ({
+                  ...current,
+                  legalName: e.target.value,
+                }))
+              }
+              placeholder="Full legal name"
+              style={{ display: "block", width: "100%", padding: 8 }}
+            />
+          </label>
+
+          <label>
+            Email
+            <input
+              type="email"
+              value={collaboratorForm.email}
+              onChange={(e) =>
+                setCollaboratorForm((current) => ({
+                  ...current,
+                  email: e.target.value,
+                }))
+              }
+              placeholder="collaborator@example.com"
+              style={{ display: "block", width: "100%", padding: 8 }}
+            />
+          </label>
+
+          <div style={{ display: "flex", gap: 12 }}>
+            <button
+              type="submit"
+              disabled={savingCollaborator}
+              style={{ padding: "10px 16px" }}
+            >
+              {savingCollaborator
+                ? "Saving..."
+                : editingCollaboratorId
+                  ? "Save collaborator"
+                  : "Add collaborator"}
+            </button>
+
+            {editingCollaboratorId && (
+              <button
+                type="button"
+                onClick={cancelCollaboratorEdit}
+                style={{ padding: "10px 16px" }}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+
+        {collaboratorMessage && (
+          <p style={{ color: "green" }}>{collaboratorMessage}</p>
+        )}
+      </section>
+
+      {error && <p style={{ color: "crimson" }}>{error}</p>}
+
+      {saveMessage && <p style={{ color: "green" }}>{saveMessage}</p>}
+
+      <section>
+        <h2>Tracks</h2>
+
+        <div style={{ display: "grid", gap: 24 }}>
+          {project.tracks.map((track) => {
+            const splits = calculateSplits(track.contributions);
+            const missingRoles = ROLES.filter(
+              (role) => !track.contributions.some((c) => c.role === role),
+            );
+            const totalSplit = Object.values(splits).reduce(
+              (sum, share) => sum + share,
+              0,
+            );
+            const isEditing = editingTrackId === track.id;
 
             return (
               <article
                 key={track.id}
-                className="bg-zinc-900 border border-zinc-800 rounded-xl p-5"
+                style={{
+                  border: "1px solid #888",
+                  borderRadius: 12,
+                  padding: 24,
+                }}
               >
-                <div className="flex justify-between items-start mb-5">
-                  <div>
-                    <h3 className="font-semibold text-lg">{track.title}</h3>
-                    <p className="text-sm text-zinc-400">{track.artist}</p>
-                  </div>
-                  <span
-                    className={`text-xs px-3 py-1 rounded-full ${
-                      valid
-                        ? "bg-emerald-950 text-emerald-300"
-                        : "bg-amber-950 text-amber-300"
-                    }`}
-                  >
-                    {valid ? "100% allocated" : "Incomplete credits"}
-                  </span>
-                </div>
+                <h3 style={{ fontSize: 22 }}>{track.title}</h3>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {(
-                    Object.entries(roleWeights) as [
-                      RoleKey,
-                      (typeof roleWeights)[RoleKey],
-                    ][]
-                  ).map(([key, role]) => (
-                    <div key={key} className="bg-zinc-800/60 rounded-lg p-4">
-                      <div className="flex justify-between mb-3">
-                        <p className="font-medium text-sm">{role.label}</p>
-                        <span className="text-indigo-300 text-sm">
-                          {role.weight}%
-                        </span>
+                {isEditing ? (
+                  <>
+                    <label>
+                      Artist display name
+                      <input
+                        value={track.artistDisplayName}
+                        onChange={(e) =>
+                          updateTrack(track.id, (item) => ({
+                            ...item,
+                            artistDisplayName: e.target.value,
+                          }))
+                        }
+                        style={{
+                          display: "block",
+                          width: "100%",
+                          padding: 8,
+                          marginTop: 8,
+                          marginBottom: 20,
+                        }}
+                      />
+                    </label>
+
+                    <h4>Edit Contributions</h4>
+
+                    {track.contributions.map((contribution, index) => (
+                      <div
+                        key={`${track.id}-${index}`}
+                        style={{
+                          display: "flex",
+                          gap: 8,
+                          flexWrap: "wrap",
+                          marginBottom: 12,
+                        }}
+                      >
+                        <select
+                          value={contribution.collaboratorId}
+                          onChange={(e) =>
+                            changeContribution(
+                              track.id,
+                              index,
+                              "collaboratorId",
+                              e.target.value,
+                            )
+                          }
+                        >
+                          {project.collaborators.map((collaborator) => (
+                            <option
+                              key={collaborator.id}
+                              value={collaborator.id}
+                            >
+                              {collaborator.artistName}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          value={contribution.role}
+                          onChange={(e) =>
+                            changeContribution(
+                              track.id,
+                              index,
+                              "role",
+                              e.target.value,
+                            )
+                          }
+                        >
+                          {ROLES.map((role) => (
+                            <option key={role} value={role}>
+                              {role}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          onClick={() => removeContribution(track.id, index)}
+                          style={{ padding: "6px 12px" }}
+                        >
+                          Remove
+                        </button>
                       </div>
+                    ))}
 
-                      <div className="space-y-2">
-                        {collaborators.map((person) => (
-                          <label
-                            key={person}
-                            className="flex items-center gap-2 text-sm cursor-pointer"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={track.roles[key].includes(person)}
-                              onChange={() =>
-                                toggleContributor(track.id, key, person)
-                              }
-                              className="accent-indigo-500"
-                            />
-                            {person}
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="border-t border-zinc-800 mt-5 pt-5">
-                  <h4 className="font-medium mb-3">
-                    Calculated revenue allocation
-                  </h4>
-
-                  {Object.entries(result.totals).map(([person, percentage]) => (
-                    <div key={person} className="mb-3">
-                      <div className="flex justify-between text-sm mb-1">
-                        <span>{person}</span>
-                        <span className="font-semibold">{percentage}%</span>
-                      </div>
-                      <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-indigo-500 rounded-full"
-                          style={{ width: `${percentage}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-
-                  <div className="flex justify-between text-sm mt-4">
-                    <span className="text-zinc-400">Total allocated</span>
-                    <span
-                      className={valid ? "text-emerald-400" : "text-amber-400"}
+                    <button
+                      onClick={() => addContribution(track.id)}
+                      style={{ marginTop: 8, padding: "8px 12px" }}
                     >
-                      {result.assignedWeight}%
-                    </span>
-                  </div>
+                      + Add contribution
+                    </button>
 
-                  {!valid && (
-                    <p className="text-amber-300 text-xs mt-2">
-                      Assign at least one collaborator to every role before
-                      finalizing this track. Missing:{" "}
-                      {result.missingRoles.join(", ")}
+                    <div style={{ display: "flex", gap: 12, marginTop: 24 }}>
+                      <button
+                        disabled={savingTrackId === track.id}
+                        onClick={() => saveTrack(track)}
+                        style={{ padding: "10px 16px" }}
+                      >
+                        {savingTrackId === track.id
+                          ? "Saving..."
+                          : "Save changes"}
+                      </button>
+
+                      <button
+                        onClick={() => setEditingTrackId(null)}
+                        style={{ padding: "10px 16px" }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p>Artist: {track.artistDisplayName}</p>
+
+                    <h4>Contributions</h4>
+                    <ul>
+                      {track.contributions.map((contribution, index) => (
+                        <li key={`${track.id}-${index}`}>
+                          {contribution.collaborator.artistName} —{" "}
+                          {contribution.role}
+                        </li>
+                      ))}
+                    </ul>
+
+                    <h4>Proposed Revenue Splits</h4>
+
+                    {missingRoles.length > 0 && (
+                      <p style={{ color: "#e0a000", marginBottom: 12 }}>
+                        Missing credits: {missingRoles.join(", ")}
+                      </p>
+                    )}
+
+                    <p
+                      style={{
+                        color:
+                          Math.abs(totalSplit - 100) < 0.01
+                            ? "green"
+                            : "#e0a000",
+                        fontWeight: "bold",
+                        marginBottom: 16,
+                      }}
+                    >
+                      Total allocation: {totalSplit.toFixed(0)}%
+                      {Math.abs(totalSplit - 100) < 0.01
+                        ? " — Complete"
+                        : " — Must equal 100%"}
                     </p>
-                  )}
-                </div>
+
+                    {Object.entries(splits)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([name, share]) => (
+                        <div
+                          key={name}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            marginBottom: 12,
+                          }}
+                        >
+                          <span>{name}</span>
+                          <strong>{share.toFixed(0)}%</strong>
+                        </div>
+                      ))}
+
+                    <div
+                      style={{
+                        height: 12,
+                        display: "flex",
+                        overflow: "hidden",
+                        borderRadius: 6,
+                        marginTop: 16,
+                      }}
+                    >
+                      {Object.entries(splits).map(([name, share]) => (
+                        <div
+                          key={name}
+                          title={`${name}: ${share}%`}
+                          style={{
+                            width: `${share}%`,
+                            background: "#888",
+                            borderRight: "1px solid #222",
+                          }}
+                        />
+                      ))}
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        setError("");
+                        setSaveMessage("");
+                        setEditingTrackId(track.id);
+                      }}
+                      style={{ padding: "10px 16px", marginTop: 20 }}
+                    >
+                      Edit track
+                    </button>
+                  </>
+                )}
               </article>
             );
           })}
         </div>
-
-        <footer className="mt-12 border-t border-zinc-800 pt-5 text-sm text-zinc-500">
-          SLS Agreement Manager · Version 0.2 · Editable draft
-        </footer>
-      </div>
+      </section>
     </main>
   );
 }
