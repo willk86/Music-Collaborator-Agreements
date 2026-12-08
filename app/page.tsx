@@ -73,6 +73,25 @@ function calculateSplits(contributions: Contribution[]) {
   return totals;
 }
 
+type AgreementSignature = {
+  id: string;
+  projectCollaboratorId: string;
+  signerName: string;
+  signerEmail: string | null;
+  signatureData: string | null;
+  signedAt: string | null;
+};
+
+type AgreementVersion = {
+  id: string;
+  version: number;
+  status: string;
+  snapshotJson: string;
+  contentHash: string | null;
+  createdAt: string;
+  signatures: AgreementSignature[];
+};
+
 export default function Home() {
   const [project, setProject] = useState<Project | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -108,6 +127,15 @@ export default function Home() {
   const [loadingGlobalCollaborators, setLoadingGlobalCollaborators] =
     useState(false);
 
+  const [agreements, setAgreements] = useState<AgreementVersion[]>([]);
+  const [loadingAgreements, setLoadingAgreements] = useState(false);
+  const [creatingAgreement, setCreatingAgreement] = useState(false);
+  const [agreementMessage, setAgreementMessage] = useState("");
+  const [agreementError, setAgreementError] = useState("");
+  const [signingSignatureId, setSigningSignatureId] = useState<string | null>(
+    null,
+  );
+
   useEffect(() => {
     async function fetchProjects() {
       try {
@@ -134,6 +162,175 @@ export default function Home() {
 
     fetchProjects();
   }, []);
+
+  useEffect(() => {
+    if (!project?.id) {
+      setAgreements([]);
+      return;
+    }
+
+    async function fetchAgreements() {
+      setLoadingAgreements(true);
+      setAgreementError("");
+      setAgreementMessage("");
+
+      try {
+        const response = await fetch(
+          `/api/agreements?projectId=${encodeURIComponent(project!.id)}`,
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || "Failed to load agreements.");
+        }
+
+        setAgreements(data);
+      } catch (err) {
+        setAgreementError(
+          err instanceof Error ? err.message : "Failed to load agreements.",
+        );
+      } finally {
+        setLoadingAgreements(false);
+      }
+    }
+
+    fetchAgreements();
+  }, [project?.id]);
+
+  async function createAgreement() {
+    if (!project) return;
+
+    setCreatingAgreement(true);
+    setAgreementError("");
+    setAgreementMessage("");
+
+    try {
+      const response = await fetch("/api/agreements", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          projectId: project.id,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to create agreement.");
+      }
+
+      setAgreements((current) => [data, ...current]);
+      setAgreementMessage(
+        `Agreement draft version ${data.version} created successfully.`,
+      );
+    } catch (err) {
+      setAgreementError(
+        err instanceof Error ? err.message : "Failed to create agreement.",
+      );
+    } finally {
+      setCreatingAgreement(false);
+    }
+  }
+
+  async function signAgreement(
+    event: FormEvent<HTMLFormElement>,
+    agreementId: string,
+    projectCollaboratorId: string,
+  ) {
+    event.preventDefault();
+
+    const formData = new FormData(event.currentTarget);
+    const signerName = String(formData.get("signerName") || "").trim();
+    const signatureData = String(formData.get("signatureData") || "").trim();
+
+    if (!signerName || !signatureData) {
+      setAgreementError("Enter the signer name and signature.");
+      return;
+    }
+
+    setSigningSignatureId(projectCollaboratorId);
+    setAgreementError("");
+    setAgreementMessage("");
+
+    try {
+      const response = await fetch(`/api/agreements/${agreementId}/sign`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          projectCollaboratorId,
+          signerName,
+          signatureData,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to submit signature.");
+      }
+
+      setAgreements((current) =>
+        current.map((agreement) =>
+          agreement.id === agreementId
+            ? {
+                ...agreement,
+                status: data.status,
+                signatures: agreement.signatures.map((signature) =>
+                  signature.projectCollaboratorId === projectCollaboratorId
+                    ? data.signature
+                    : signature,
+                ),
+              }
+            : agreement,
+        ),
+      );
+
+      setAgreementMessage(
+        `${signerName}'s signature was recorded. Preparing PDF...`,
+      );
+
+      const pdfResponse = await fetch(
+        `/api/agreements/${agreementId}/pdf/${data.signature.id}`,
+      );
+
+      if (!pdfResponse.ok) {
+        const pdfError = await pdfResponse.json();
+        throw new Error(
+          `Signature recorded, but PDF generation failed: ${
+            pdfError.error || "Unknown error"
+          }`,
+        );
+      }
+
+      const pdfBlob = await pdfResponse.blob();
+      const downloadUrl = URL.createObjectURL(pdfBlob);
+      const link = document.createElement("a");
+
+      link.href = downloadUrl;
+      link.download = `Agreement_${agreementId}_${data.signature.id}.pdf`;
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      URL.revokeObjectURL(downloadUrl);
+
+      setAgreementMessage(
+        `${signerName}'s signature was recorded and their individual PDF was downloaded.`,
+      );
+    } catch (err) {
+      setAgreementError(
+        err instanceof Error ? err.message : "Failed to submit signature.",
+      );
+    } finally {
+      setSigningSignatureId(null);
+    }
+  }
 
   async function createProject(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -875,6 +1072,169 @@ export default function Home() {
       {error && <p style={{ color: "crimson" }}>{error}</p>}
 
       {saveMessage && <p style={{ color: "green" }}>{saveMessage}</p>}
+
+      <section
+        style={{
+          marginBottom: 40,
+          padding: 24,
+          border: "1px solid #888",
+          borderRadius: 12,
+        }}
+      >
+        <h2>Agreements</h2>
+
+        <p>
+          Create and manage versioned collaboration agreements for this project.
+        </p>
+
+        <button
+          type="button"
+          onClick={createAgreement}
+          disabled={creatingAgreement || loadingAgreements}
+          style={{ padding: "10px 16px", marginBottom: 16 }}
+        >
+          {creatingAgreement ? "Creating draft..." : "Generate agreement draft"}
+        </button>
+
+        {agreementMessage && (
+          <p style={{ color: "green" }}>{agreementMessage}</p>
+        )}
+
+        {agreementError && <p style={{ color: "crimson" }}>{agreementError}</p>}
+
+        {loadingAgreements && <p>Loading agreements...</p>}
+
+        {!loadingAgreements && agreements.length === 0 && (
+          <p>No agreements have been created for this project yet.</p>
+        )}
+
+        {agreements.map((agreement) => {
+          const snapshot = JSON.parse(agreement.snapshotJson);
+
+          return (
+            <article
+              key={agreement.id}
+              style={{
+                borderTop: "1px solid #888",
+                paddingTop: 16,
+                marginTop: 16,
+              }}
+            >
+              <h3>Agreement version {agreement.version}</h3>
+
+              <p>Status: {agreement.status}</p>
+
+              <p>Created: {new Date(agreement.createdAt).toLocaleString()}</p>
+
+              <h4>Collaborator signatures</h4>
+
+              {agreement.signatures.map((signature) => (
+                <div
+                  key={signature.id}
+                  style={{
+                    marginBottom: 16,
+                    padding: 12,
+                    border: "1px solid #888",
+                    borderRadius: 8,
+                  }}
+                >
+                  <strong>{signature.signerName}</strong>
+
+                  {signature.signedAt ? (
+                    <p>
+                      <span style={{ color: "green" }}>Signed</span>
+                      {" — "}
+                      {new Date(signature.signedAt).toLocaleString()}
+                    </p>
+                  ) : (
+                    <>
+                      <p>Awaiting signature</p>
+
+                      <form
+                        onSubmit={(event) =>
+                          signAgreement(
+                            event,
+                            agreement.id,
+                            signature.projectCollaboratorId,
+                          )
+                        }
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
+                          maxWidth: 400,
+                        }}
+                      >
+                        <input
+                          name="signerName"
+                          defaultValue={signature.signerName}
+                          placeholder="Full name"
+                          required
+                          style={{ padding: 8 }}
+                        />
+
+                        <input
+                          name="signatureData"
+                          placeholder="Type your signature"
+                          required
+                          style={{ padding: 8 }}
+                        />
+
+                        <button
+                          type="submit"
+                          disabled={signingSignatureId !== null}
+                          style={{ padding: 10 }}
+                        >
+                          {signingSignatureId ===
+                          signature.projectCollaboratorId
+                            ? "Submitting..."
+                            : "Sign agreement"}
+                        </button>
+                      </form>
+                    </>
+                  )}
+                </div>
+              ))}
+
+              <h4>Track revenue allocations</h4>
+
+              {snapshot.tracks.map((track: any) => (
+                <div
+                  key={track.id}
+                  style={{
+                    padding: 12,
+                    marginBottom: 12,
+                    background: "#88888815",
+                    borderRadius: 8,
+                  }}
+                >
+                  <strong>{track.title}</strong>
+
+                  {track.splits.map((split: any) => (
+                    <div
+                      key={split.projectCollaboratorId}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        marginTop: 6,
+                      }}
+                    >
+                      <span>{split.artistName}</span>
+                      <strong>{split.percentage.toFixed(0)}%</strong>
+                    </div>
+                  ))}
+
+                  <p>Total allocation: {track.totalAllocation.toFixed(0)}%</p>
+                </div>
+              ))}
+
+              <p style={{ fontSize: 12, wordBreak: "break-all" }}>
+                SHA-256: {agreement.contentHash}
+              </p>
+            </article>
+          );
+        })}
+      </section>
 
       <section>
         <h2>Tracks</h2>
