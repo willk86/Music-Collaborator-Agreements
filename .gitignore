@@ -45,3 +45,6 @@ next-env.d.ts
 # Local SQLite databases and backups
 /prisma/*.db
 /prisma/*.db-journal
+
+# Private signed agreement PDFs
+/private/

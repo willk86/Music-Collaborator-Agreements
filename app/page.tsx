@@ -82,6 +82,13 @@ type AgreementSignature = {
   signedAt: string | null;
 };
 
+type SigningLink = {
+  projectCollaboratorId: string;
+  artistName: string;
+  email: string | null;
+  url: string;
+};
+
 type AgreementVersion = {
   id: string;
   version: number;
@@ -128,6 +135,9 @@ export default function Home() {
     useState(false);
 
   const [agreements, setAgreements] = useState<AgreementVersion[]>([]);
+  const [signingLinks, setSigningLinks] = useState<
+    Record<string, SigningLink[]>
+  >({});
   const [loadingAgreements, setLoadingAgreements] = useState(false);
   const [creatingAgreement, setCreatingAgreement] = useState(false);
   const [agreementMessage, setAgreementMessage] = useState("");
@@ -223,6 +233,11 @@ export default function Home() {
       }
 
       setAgreements((current) => [data, ...current]);
+
+      setSigningLinks((current) => ({
+        ...current,
+        [data.id]: data.signingLinks || [],
+      }));
       setAgreementMessage(
         `Agreement draft version ${data.version} created successfully.`,
       );
@@ -1150,47 +1165,51 @@ export default function Home() {
                     <>
                       <p>Awaiting signature</p>
 
-                      <form
-                        onSubmit={(event) =>
-                          signAgreement(
-                            event,
-                            agreement.id,
+                      {(() => {
+                        const signingLink = signingLinks[agreement.id]?.find(
+                          (link) =>
+                            link.projectCollaboratorId ===
                             signature.projectCollaboratorId,
-                          )
+                        );
+
+                        if (!signingLink) {
+                          return (
+                            <p>
+                              Signing link is unavailable. Generate a new
+                              agreement draft to create fresh links.
+                            </p>
+                          );
                         }
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: 8,
-                          maxWidth: 400,
-                        }}
-                      >
-                        <input
-                          name="signerName"
-                          defaultValue={signature.signerName}
-                          placeholder="Full name"
-                          required
-                          style={{ padding: 8 }}
-                        />
 
-                        <input
-                          name="signatureData"
-                          placeholder="Type your signature"
-                          required
-                          style={{ padding: 8 }}
-                        />
+                        return (
+                          <div>
+                            <p>
+                              Email: {signingLink.email || "No email provided"}
+                            </p>
 
-                        <button
-                          type="submit"
-                          disabled={signingSignatureId !== null}
-                          style={{ padding: 10 }}
-                        >
-                          {signingSignatureId ===
-                          signature.projectCollaboratorId
-                            ? "Submitting..."
-                            : "Sign agreement"}
-                        </button>
-                      </form>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(
+                                    `${window.location.origin}${signingLink.url}`,
+                                  );
+                                  setAgreementMessage(
+                                    `Signing link for ${signingLink.artistName} copied.`,
+                                  );
+                                } catch {
+                                  setAgreementError(
+                                    "Could not copy the signing link.",
+                                  );
+                                }
+                              }}
+                              style={{ padding: 10 }}
+                            >
+                              Copy signing link
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </>
                   )}
                 </div>

@@ -100,8 +100,33 @@ model AgreementSignature {
   signedAt              DateTime?
   createdAt             DateTime  @default(now())
 
-  agreementVersion AgreementVersion    @relation(fields: [agreementVersionId], references: [id], onDelete: Cascade)
+  agreementVersion  AgreementVersion    @relation(fields: [agreementVersionId], references: [id], onDelete: Cascade)
   projectCollaborator ProjectCollaborator @relation(fields: [projectCollaboratorId], references: [id])
+  signingLink        SigningLink?
+  signedPdf          SignedAgreementPdf?
+}
+
+model SigningLink {
+  id          String   @id @default(cuid())
+  signatureId String   @unique
+  tokenHash   String   @unique
+  expiresAt   DateTime?
+  usedAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  signature AgreementSignature @relation(fields: [signatureId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+model SignedAgreementPdf {
+  id          String   @id @default(cuid())
+  signatureId String   @unique
+  fileName    String
+  storagePath String
+  createdAt   DateTime @default(now())
+
+  signature AgreementSignature @relation(fields: [signatureId], references: [id], onDelete: Cascade)
 }
 
 model AuditEvent {

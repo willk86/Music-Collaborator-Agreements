@@ -1,5 +1,8 @@
 
-import { createHash } from "node:crypto";
+import {
+  createHash,
+  randomBytes,
+} from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 
@@ -11,6 +14,8 @@ const ROLE_WEIGHTS: Record<string, number> = {
 };
 
 const ROLES = ["lyrics", "production", "mixing", "mastering"];
+
+const SIGNING_LINK_EXPIRY_DAYS = 7;
 
 function calculateTrackSplits(contributions: any[]) {
   const totals: Record<string, number> = {};
@@ -26,7 +31,6 @@ function calculateTrackSplits(contributions: any[]) {
 
     for (const member of members) {
       const membershipId = member.projectCollaboratorId;
-
       totals[membershipId] = (totals[membershipId] || 0) + share;
     }
   }
@@ -81,7 +85,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const agreement = await prisma.$transaction(async (tx) => {
+    const baseUrl = new URL(request.url).origin;
+
+    const agreementResult = await prisma.$transaction(async (tx) => {
       const project = await tx.project.findUnique({
         where: { id: projectId },
         include: {
@@ -228,6 +234,18 @@ export async function POST(request: Request) {
 
       const nextVersion = (previousVersion?.version ?? 0) + 1;
 
+      const expiresAt = new Date(
+        Date.now() +
+          SIGNING_LINK_EXPIRY_DAYS * 24 * 60 * 60 * 1000
+      );
+
+      const signingLinks: {
+        projectCollaboratorId: string;
+        artistName: string;
+        email: string | null;
+        url: string;
+      }[] = [];
+
       const createdAgreement = await tx.agreementVersion.create({
         data: {
           projectId,
@@ -236,15 +254,36 @@ export async function POST(request: Request) {
           snapshotJson,
           contentHash,
           signatures: {
-            create: project.collaborators.map((membership) => ({
-              signerName:
-                membership.collaborator.legalName?.trim() ||
-                membership.collaborator.artistName,
-              signerEmail: membership.collaborator.email,
-              projectCollaborator: {
-                connect: { id: membership.id },
-              },
-            })),
+            create: project.collaborators.map((membership) => {
+              const token = randomBytes(32).toString("hex");
+
+              const tokenHash = createHash("sha256")
+                .update(token)
+                .digest("hex");
+
+              signingLinks.push({
+                projectCollaboratorId: membership.id,
+                artistName: membership.collaborator.artistName,
+                email: membership.collaborator.email,
+                url: `${baseUrl}/sign/${token}`,
+              });
+
+              return {
+                signerName:
+                  membership.collaborator.legalName?.trim() ||
+                  membership.collaborator.artistName,
+                signerEmail: membership.collaborator.email,
+                projectCollaborator: {
+                  connect: { id: membership.id },
+                },
+                signingLink: {
+                  create: {
+                    tokenHash,
+                    expiresAt,
+                  },
+                },
+              };
+            }),
           },
         },
         include: {
@@ -261,14 +300,25 @@ export async function POST(request: Request) {
           detailsJson: JSON.stringify({
             version: nextVersion,
             contentHash,
+            signingLinksGenerated: signingLinks.length,
+            signingLinkExpiryDays: SIGNING_LINK_EXPIRY_DAYS,
           }),
         },
       });
 
-      return createdAgreement;
+      return {
+        agreement: createdAgreement,
+        signingLinks,
+      };
     });
 
-    return NextResponse.json(agreement, { status: 201 });
+    return NextResponse.json(
+      {
+        ...agreementResult.agreement,
+        signingLinks: agreementResult.signingLinks,
+      },
+      { status: 201 }
+    );
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Unknown error";
@@ -282,14 +332,18 @@ export async function POST(request: Request) {
 
     if (message === "PROJECT_HAS_NO_TRACKS") {
       return NextResponse.json(
-        { error: "Add at least one track before creating an agreement." },
+        {
+          error: "Add at least one track before creating an agreement.",
+        },
         { status: 400 }
       );
     }
 
     if (message === "PROJECT_HAS_NO_COLLABORATORS") {
       return NextResponse.json(
-        { error: "Add collaborators before creating an agreement." },
+        {
+          error: "Add collaborators before creating an agreement.",
+        },
         { status: 400 }
       );
     }
@@ -299,7 +353,9 @@ export async function POST(request: Request) {
 
       return NextResponse.json(
         {
-          error: `Track "${trackTitle}" has an incomplete allocation (${Number(total).toFixed(2)}%). Every track must total 100%.`,
+          error: `Track "${trackTitle}" has an incomplete allocation (${Number(
+            total
+          ).toFixed(2)}%). Every track must total 100%.`,
         },
         { status: 400 }
       );
@@ -307,7 +363,10 @@ export async function POST(request: Request) {
 
     if (message === "INVALID_TRACK_CONTRIBUTION") {
       return NextResponse.json(
-        { error: "A track contains an invalid collaborator contribution." },
+        {
+          error:
+            "A track contains an invalid collaborator contribution.",
+        },
         { status: 400 }
       );
     }
