@@ -19,9 +19,19 @@ export async function PUT(
     const email =
       typeof body.email === "string" ? body.email.trim() : "";
 
+    const projectId =
+      typeof body.projectId === "string" ? body.projectId : "";
+
     if (!artistName) {
       return NextResponse.json(
         { error: "Artist name is required." },
+        { status: 400 }
+      );
+    }
+
+    if (!projectId) {
+      return NextResponse.json(
+        { error: "Project ID is required." },
         { status: 400 }
       );
     }
@@ -33,22 +43,44 @@ export async function PUT(
       );
     }
 
-    const existing = await prisma.collaborator.findFirst({
+    const membership = await prisma.projectCollaborator.findFirst({
       where: {
         id,
-        project: { name: "SLS" },
+        projectId,
+      },
+      include: {
+        collaborator: true,
       },
     });
 
-    if (!existing) {
+    if (!membership) {
       return NextResponse.json(
-        { error: "Collaborator not found." },
+        { error: "Collaborator not found in this project." },
         { status: 404 }
       );
     }
 
+    const duplicateName = await prisma.collaborator.findFirst({
+      where: {
+        artistName,
+        NOT: { id: membership.collaboratorId },
+      },
+    });
+
+    if (duplicateName) {
+      return NextResponse.json(
+        {
+          error:
+            "Another global collaborator already uses this artist name. Resolve that identity before changing the name.",
+        },
+        { status: 409 }
+      );
+    }
+
     const updated = await prisma.collaborator.update({
-      where: { id },
+      where: {
+        id: membership.collaboratorId,
+      },
       data: {
         artistName,
         legalName: legalName || null,
@@ -56,13 +88,18 @@ export async function PUT(
       },
     });
 
-    return NextResponse.json(updated);
+    return NextResponse.json({
+      id: membership.id,
+      artistName: updated.artistName,
+      legalName: updated.legalName,
+      email: updated.email,
+    });
   } catch (error) {
     console.error("Collaborator update failed:", error);
 
     return NextResponse.json(
-      { error: "Could not update collaborator. The artist name may already be in use." },
-      { status: 409 }
+      { error: "Could not update collaborator." },
+      { status: 500 }
     );
   }
 }

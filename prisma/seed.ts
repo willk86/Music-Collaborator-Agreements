@@ -22,7 +22,7 @@ async function main() {
     },
   });
 
-  // 2. Create collaborators
+  // 2. Create or reuse global collaborators and add them to SLS
   const names = [
     "Yung Shugo",
     "STXPHNE",
@@ -33,14 +33,26 @@ async function main() {
   const collaboratorMap: Record<string, string> = {};
 
   for (const name of names) {
-    const collaborator = await prisma.collaborator.create({
+    let collaborator = await prisma.collaborator.findFirst({
+      where: { artistName: name },
+    });
+
+    if (!collaborator) {
+      collaborator = await prisma.collaborator.create({
+        data: {
+          artistName: name,
+        },
+      });
+    }
+
+    const membership = await prisma.projectCollaborator.create({
       data: {
         projectId: project.id,
-        artistName: name,
+        collaboratorId: collaborator.id,
       },
     });
 
-    collaboratorMap[name] = collaborator.id;
+    collaboratorMap[name] = membership.id;
   }
 
   // 3. Define tracks and contribution roles
@@ -113,7 +125,7 @@ async function main() {
         await prisma.contribution.create({
           data: {
             trackId: track.id,
-            collaboratorId: collaboratorMap[member],
+            projectCollaboratorId: collaboratorMap[member],
             role,
           },
         });

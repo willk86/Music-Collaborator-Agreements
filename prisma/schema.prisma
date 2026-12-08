@@ -9,41 +9,52 @@ datasource db {
 }
 
 model Project {
-  id                 String              @id @default(cuid())
+  id                 String   @id @default(cuid())
   name               String
+  projectType        String   @default("ALBUM")
   plannedReleaseDate DateTime?
-  status             String              @default("DRAFT")
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+  status             String   @default("DRAFT")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   tracks        Track[]
-  collaborators Collaborator[]
+  collaborators ProjectCollaborator[]
   agreements    AgreementVersion[]
   auditEvents   AuditEvent[]
 }
 
 model Collaborator {
-  id        String   @id @default(cuid())
-  projectId String
+  id         String   @id @default(cuid())
   artistName String
-  legalName String?
-  email     String?
-  createdAt DateTime @default(now())
+  legalName  String?
+  email      String?
+  createdAt  DateTime @default(now())
 
-  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projects ProjectCollaborator[]
+}
+
+model ProjectCollaborator {
+  id             String   @id @default(cuid())
+  projectId      String
+  collaboratorId String
+  createdAt      DateTime @default(now())
+
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  collaborator  Collaborator  @relation(fields: [collaboratorId], references: [id], onDelete: Cascade)
   contributions Contribution[]
   signatures    AgreementSignature[]
 
-  @@unique([projectId, artistName])
+  @@unique([projectId, collaboratorId])
+  @@index([collaboratorId])
 }
 
 model Track {
-  id                 String   @id @default(cuid())
-  projectId          String
-  title              String
-  artistDisplayName  String
-  sortOrder          Int      @default(0)
-  createdAt          DateTime @default(now())
+  id                String   @id @default(cuid())
+  projectId         String
+  title             String
+  artistDisplayName String
+  sortOrder         Int      @default(0)
+  createdAt         DateTime @default(now())
 
   project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
   contributions Contribution[]
@@ -52,15 +63,15 @@ model Track {
 }
 
 model Contribution {
-  id             String @id @default(cuid())
-  trackId        String
-  collaboratorId String
-  role           String
+  id                    String @id @default(cuid())
+  trackId               String
+  projectCollaboratorId String
+  role                  String
 
-  track        Track        @relation(fields: [trackId], references: [id], onDelete: Cascade)
-  collaborator Collaborator @relation(fields: [collaboratorId], references: [id], onDelete: Cascade)
+  track               Track               @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  projectCollaborator ProjectCollaborator @relation(fields: [projectCollaboratorId], references: [id], onDelete: Cascade)
 
-  @@unique([trackId, collaboratorId, role])
+  @@unique([trackId, projectCollaboratorId, role])
 }
 
 model AgreementVersion {
@@ -72,36 +83,36 @@ model AgreementVersion {
   contentHash  String?
   createdAt    DateTime @default(now())
 
-  project    Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  signatures AgreementSignature[]
+  project     Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  signatures  AgreementSignature[]
   auditEvents AuditEvent[]
 
   @@unique([projectId, version])
 }
 
 model AgreementSignature {
-  id                String    @id @default(cuid())
-  agreementVersionId String
-  collaboratorId    String
-  signerName        String
-  signerEmail       String?
-  signatureData     String?
-  signedAt          DateTime?
-  createdAt         DateTime  @default(now())
+  id                    String    @id @default(cuid())
+  agreementVersionId    String
+  projectCollaboratorId String
+  signerName            String
+  signerEmail           String?
+  signatureData         String?
+  signedAt              DateTime?
+  createdAt             DateTime  @default(now())
 
-  agreementVersion AgreementVersion @relation(fields: [agreementVersionId], references: [id], onDelete: Cascade)
-  collaborator     Collaborator    @relation(fields: [collaboratorId], references: [id])
+  agreementVersion AgreementVersion    @relation(fields: [agreementVersionId], references: [id], onDelete: Cascade)
+  projectCollaborator ProjectCollaborator @relation(fields: [projectCollaboratorId], references: [id])
 }
 
 model AuditEvent {
-  id                String   @id @default(cuid())
-  projectId         String
+  id                 String   @id @default(cuid())
+  projectId          String
   agreementVersionId String?
-  actorName         String
-  action            String
-  detailsJson       String?
-  createdAt         DateTime @default(now())
+  actorName          String
+  action             String
+  detailsJson        String?
+  createdAt          DateTime @default(now())
 
-  project           Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  agreementVersion  AgreementVersion? @relation(fields: [agreementVersionId], references: [id])
+  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agreementVersion AgreementVersion? @relation(fields: [agreementVersionId], references: [id])
 }

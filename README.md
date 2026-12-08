@@ -1,36 +1,173 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Music Collaborator Agreements
 
-## Getting Started
+A web application for managing music projects, collaborators, contributions, revenue splits, and collaboration agreements.
 
-First, run the development server:
+Built with Next.js, TypeScript, Prisma, and SQLite.
+
+## Features
+
+- **Multiple projects:** Manage singles, EPs, albums, and other music projects independently.
+- **Global collaborators:** Maintain collaborator profiles that can participate in multiple projects.
+- **Track management:** Create tracks and assign collaborators to contribution roles.
+- **Contribution tracking:** Record lyrics, production, mixing, and mastering contributions.
+- **Revenue splits:** Calculate proposed revenue allocations based on contribution weights.
+- **Collaborator management:** Edit global collaborator information and merge duplicate profiles.
+- **Agreements:** Agreement generation and signing workflow planned.
+
+## Technology Stack
+
+- Next.js
+- React
+- TypeScript
+- Prisma ORM
+- SQLite
+- Tailwind CSS
+
+## Requirements
+
+Install the following before setting up the application:
+
+- Node.js
+- npm
+- Git
+
+## Installation
+
+Clone the repository:
+
+```bash
+git clone https://github.com/willk86/Music-Collaborator-Agreements
+cd Music-Collaborator-Agreements
+```
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+## Environment Configuration
+
+Create a `.env` file in the project root.
+
+Add:
+
+```env
+DATABASE_URL="file:./dev.db"
+```
+
+Keep `.env` private. It must never be committed to Git.
+
+## Database Setup
+
+Apply the existing database migrations:
+
+```bash
+npx prisma migrate dev
+```
+
+Generate the Prisma Client:
+
+```bash
+npx prisma generate
+```
+
+**Important:** Do not run the seed script against an existing database unless you have reviewed its effects and intentionally want to seed that database.
+
+## Running the Application
+
+Start the development server:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+http://localhost:3000
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Available Commands
 
-## Learn More
+| Command                  | Purpose                   |
+| ------------------------ | ------------------------- |
+| `npm run dev`            | Start development server  |
+| `npm run build`          | Build the application     |
+| `npm run start`          | Start production server   |
+| `npm run lint`           | Run ESLint                |
+| `npx prisma migrate dev` | Apply database migrations |
+| `npx prisma generate`    | Generate Prisma Client    |
 
-To learn more about Next.js, take a look at the following resources:
+## Project Structure
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```text
+app/
+  api/
+    collaborators/
+      [id]/
+      merge/
+      route.ts
+    projects/
+      route.ts
+    tracks/
+      [id]/
+  globals.css
+  layout.tsx
+  page.tsx
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+lib/
+  prisma.ts
 
-## Deploy on Vercel
+prisma/
+  migrations/
+  schema.prisma
+  seed.ts
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Database and Backups
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The application uses SQLite for local development.
+
+The local database and backup files are stored in the `prisma/` directory.
+
+Database files are excluded from Git to prevent accidental publication of local project data.
+
+Before applying potentially destructive database changes, create a backup:
+
+```bash
+cp prisma/dev.db prisma/dev.backup.db
+```
+
+Never commit database files or environment secrets to the repository.
+
+## Revenue Allocation
+
+The current proposed revenue calculation uses these contribution weights:
+
+| Contribution | Weight |
+| ------------ | -----: |
+| Lyrics       |     40 |
+| Production   |     30 |
+| Mixing       |     20 |
+| Mastering    |     10 |
+
+The weight assigned to each role is divided among the collaborators credited for that role.
+
+These calculations provide proposed allocations; collaborators should review and agree to the final terms.
+
+## Development Status
+
+The application currently supports:
+
+- Multiple independent projects.
+- Global collaborator profiles.
+- Project-specific collaborator memberships.
+- Track and contribution management.
+- Proposed revenue split calculations.
+- Global collaborator editing.
+- Duplicate collaborator merging.
+
+Agreement generation, signature collection, and a complete signature audit trail remain future development tasks.
+
+## License
+
+Private project. All rights reserved.

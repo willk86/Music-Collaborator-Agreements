@@ -34,9 +34,22 @@ type Collaborator = {
   email?: string | null;
 };
 
+type GlobalCollaborator = {
+  id: string;
+  artistName: string;
+  legalName?: string | null;
+  email?: string | null;
+  projects: {
+    id: string;
+    name: string;
+  }[];
+};
+
 type Project = {
   id: string;
   name: string;
+  projectType: string;
+  plannedReleaseDate: string | null;
   status: string;
   tracks: Track[];
   collaborators: Collaborator[];
@@ -62,35 +75,56 @@ function calculateSplits(contributions: Contribution[]) {
 
 export default function Home() {
   const [project, setProject] = useState<Project | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectType, setNewProjectType] = useState("ALBUM");
+  const [creatingProject, setCreatingProject] = useState(false);
+  const [projectMessage, setProjectMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
   const [savingTrackId, setSavingTrackId] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState("");
+
   const [collaboratorForm, setCollaboratorForm] = useState({
     artistName: "",
     legalName: "",
     email: "",
   });
+
   const [editingCollaboratorId, setEditingCollaboratorId] = useState<
     string | null
   >(null);
   const [savingCollaborator, setSavingCollaborator] = useState(false);
   const [collaboratorMessage, setCollaboratorMessage] = useState("");
 
+  const [globalCollaborators, setGlobalCollaborators] = useState<
+    GlobalCollaborator[]
+  >([]);
+  const [keepCollaboratorId, setKeepCollaboratorId] = useState("");
+  const [mergeCollaboratorId, setMergeCollaboratorId] = useState("");
+  const [mergingCollaborators, setMergingCollaborators] = useState(false);
+  const [mergeMessage, setMergeMessage] = useState("");
+  const [loadingGlobalCollaborators, setLoadingGlobalCollaborators] =
+    useState(false);
+
   useEffect(() => {
-    async function fetchProject() {
+    async function fetchProjects() {
       try {
         const response = await fetch("/api/projects");
 
-        if (!response.ok) throw new Error("Failed to load projects.");
+        if (!response.ok) {
+          throw new Error("Failed to load projects.");
+        }
 
-        const projects: Project[] = await response.json();
-        const sls = projects.find((item) => item.name === "SLS");
+        const data: Project[] = await response.json();
 
-        if (!sls) throw new Error("SLS project not found.");
+        setProjects(data);
 
-        setProject(sls);
+        const sls = data.find((item) => item.name === "SLS");
+        const initialProject = sls || data[0] || null;
+
+        setProject(initialProject);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Something went wrong.");
       } finally {
@@ -98,8 +132,63 @@ export default function Home() {
       }
     }
 
-    fetchProject();
+    fetchProjects();
   }, []);
+
+  async function createProject(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    setCreatingProject(true);
+    setError("");
+    setProjectMessage("");
+
+    try {
+      const response = await fetch("/api/projects", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name: newProjectName,
+          projectType: newProjectType,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Failed to create project.");
+      }
+
+      const projectsResponse = await fetch("/api/projects");
+
+      if (!projectsResponse.ok) {
+        throw new Error("Project created, but failed to refresh the list.");
+      }
+
+      const updatedProjects: Project[] = await projectsResponse.json();
+
+      setProjects(updatedProjects);
+
+      const createdProject = updatedProjects.find(
+        (item) => item.id === result.id,
+      );
+
+      if (createdProject) {
+        setProject(createdProject);
+      }
+
+      setNewProjectName("");
+      setNewProjectType("ALBUM");
+      setProjectMessage("Project created successfully.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to create project.",
+      );
+    } finally {
+      setCreatingProject(false);
+    }
+  }
 
   function updateTrack(trackId: string, updater: (track: Track) => Track) {
     setProject((current) => {
@@ -249,7 +338,10 @@ export default function Home() {
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(collaboratorForm),
+          body: JSON.stringify({
+            ...collaboratorForm,
+            projectId: project.id,
+          }),
         },
       );
 
@@ -328,7 +420,114 @@ export default function Home() {
     });
   }
 
-  if (loading) return <main style={{ padding: 40 }}>Loading SLS...</main>;
+  async function loadGlobalCollaborators() {
+    setLoadingGlobalCollaborators(true);
+    setMergeMessage("");
+
+    try {
+      const response = await fetch("/api/collaborators");
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not load global collaborators.");
+      }
+
+      setGlobalCollaborators(data);
+    } catch (err) {
+      setMergeMessage(
+        err instanceof Error ? err.message : "Could not load collaborators.",
+      );
+    } finally {
+      setLoadingGlobalCollaborators(false);
+    }
+  }
+
+  async function mergeCollaborators() {
+    if (!project) return;
+
+    if (!keepCollaboratorId || !mergeCollaboratorId) {
+      setMergeMessage("Select both collaborator profiles.");
+      return;
+    }
+
+    if (keepCollaboratorId === mergeCollaboratorId) {
+      setMergeMessage("Choose two different profiles.");
+      return;
+    }
+
+    const keepProfile = globalCollaborators.find(
+      (item) => item.id === keepCollaboratorId,
+    );
+    const mergeProfile = globalCollaborators.find(
+      (item) => item.id === mergeCollaboratorId,
+    );
+
+    if (!keepProfile || !mergeProfile) {
+      setMergeMessage("Could not find the selected profiles. Reload them.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Merge "${mergeProfile.artistName}" into "${keepProfile.artistName}"? This cannot be undone.`,
+    );
+
+    if (!confirmed) return;
+
+    setMergingCollaborators(true);
+    setMergeMessage("");
+    setError("");
+
+    try {
+      const response = await fetch("/api/collaborators/merge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          keepId: keepCollaboratorId,
+          mergeId: mergeCollaboratorId,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Failed to merge collaborators.");
+      }
+
+      const [projectsResponse, collaboratorsResponse] = await Promise.all([
+        fetch("/api/projects"),
+        fetch("/api/collaborators"),
+      ]);
+
+      if (!projectsResponse.ok || !collaboratorsResponse.ok) {
+        throw new Error(
+          "Merge completed, but refreshing the data failed. Reload the page.",
+        );
+      }
+
+      const updatedProjects: Project[] = await projectsResponse.json();
+      const updatedCollaborators: GlobalCollaborator[] =
+        await collaboratorsResponse.json();
+
+      setProjects(updatedProjects);
+      setProject(
+        updatedProjects.find((item) => item.id === project.id) ||
+          updatedProjects[0] ||
+          null,
+      );
+      setGlobalCollaborators(updatedCollaborators);
+      setKeepCollaboratorId("");
+      setMergeCollaboratorId("");
+      setMergeMessage("Collaborator profiles merged successfully.");
+    } catch (err) {
+      setMergeMessage(
+        err instanceof Error ? err.message : "Failed to merge collaborators.",
+      );
+    } finally {
+      setMergingCollaborators(false);
+    }
+  }
+
+  if (loading) return <main style={{ padding: 40 }}>Loading...</main>;
 
   if (error && !project) {
     return <main style={{ padding: 40 }}>Error: {error}</main>;
@@ -345,13 +544,216 @@ export default function Home() {
       }}
     >
       <header style={{ marginBottom: 40 }}>
-        <h1 style={{ fontSize: 32 }}>SLS Collaborator Agreements</h1>
+        <h1 style={{ fontSize: 32 }}>Collaborator Agreements</h1>
+
         <h2 style={{ fontSize: 24 }}>{project.name}</h2>
+        <p>Type: {project.projectType}</p>
         <p>Status: {project.status}</p>
+
+        <div style={{ marginTop: 24 }}>
+          <label>
+            Select project
+            <select
+              value={project.id}
+              onChange={(e) => {
+                const selectedProject = projects.find(
+                  (item) => item.id === e.target.value,
+                );
+
+                if (selectedProject) {
+                  setProject(selectedProject);
+                  setEditingTrackId(null);
+                  setEditingCollaboratorId(null);
+                  setError("");
+                  setSaveMessage("");
+                  setCollaboratorMessage("");
+                }
+              }}
+              style={{
+                display: "block",
+                width: "100%",
+                maxWidth: 400,
+                padding: 10,
+                marginTop: 8,
+              }}
+            >
+              {projects.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} ({item.projectType})
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <form
+          onSubmit={createProject}
+          style={{
+            display: "grid",
+            gap: 12,
+            maxWidth: 400,
+            marginTop: 24,
+          }}
+        >
+          <h3>Create a new project</h3>
+
+          <label>
+            Project name
+            <input
+              required
+              value={newProjectName}
+              onChange={(e) => setNewProjectName(e.target.value)}
+              placeholder="e.g. My Next EP"
+              style={{
+                display: "block",
+                width: "100%",
+                padding: 8,
+                marginTop: 6,
+              }}
+            />
+          </label>
+
+          <label>
+            Project type
+            <select
+              value={newProjectType}
+              onChange={(e) => setNewProjectType(e.target.value)}
+              style={{
+                display: "block",
+                width: "100%",
+                padding: 8,
+                marginTop: 6,
+              }}
+            >
+              <option value="ALBUM">Album</option>
+              <option value="EP">EP</option>
+              <option value="SINGLE">Single</option>
+              <option value="OTHER">Other</option>
+            </select>
+          </label>
+
+          <button type="submit" disabled={creatingProject}>
+            {creatingProject ? "Creating..." : "Create project"}
+          </button>
+
+          {projectMessage && <p style={{ color: "green" }}>{projectMessage}</p>}
+        </form>
       </header>
 
       <section style={{ marginBottom: 40 }}>
         <h2>Collaborators</h2>
+
+        <div
+          style={{
+            border: "1px solid #888",
+            borderRadius: 8,
+            padding: 16,
+            marginBottom: 24,
+          }}
+        >
+          <h3>Manage global identities</h3>
+          <p>
+            Merge duplicate profiles while preserving their project memberships,
+            contributions and signatures.
+          </p>
+
+          <button
+            type="button"
+            onClick={loadGlobalCollaborators}
+            disabled={loadingGlobalCollaborators}
+            style={{ padding: "8px 12px", marginBottom: 16 }}
+          >
+            {loadingGlobalCollaborators
+              ? "Loading profiles..."
+              : "Load global profiles"}
+          </button>
+
+          {globalCollaborators.length > 0 && (
+            <>
+              <label style={{ display: "block", marginBottom: 12 }}>
+                Keep this profile
+                <select
+                  value={keepCollaboratorId}
+                  onChange={(e) => setKeepCollaboratorId(e.target.value)}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    padding: 8,
+                    marginTop: 6,
+                  }}
+                >
+                  <option value="">Select profile to keep</option>
+                  {globalCollaborators.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.artistName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ display: "block", marginBottom: 16 }}>
+                Merge this profile into it
+                <select
+                  value={mergeCollaboratorId}
+                  onChange={(e) => setMergeCollaboratorId(e.target.value)}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    padding: 8,
+                    marginTop: 6,
+                  }}
+                >
+                  <option value="">Select duplicate profile</option>
+                  {globalCollaborators
+                    .filter((item) => item.id !== keepCollaboratorId)
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.artistName}
+                      </option>
+                    ))}
+                </select>
+              </label>
+
+              <button
+                type="button"
+                onClick={mergeCollaborators}
+                disabled={
+                  mergingCollaborators ||
+                  !keepCollaboratorId ||
+                  !mergeCollaboratorId
+                }
+                style={{ padding: "10px 16px" }}
+              >
+                {mergingCollaborators ? "Merging..." : "Merge profiles"}
+              </button>
+            </>
+          )}
+
+          {mergeMessage && <p>{mergeMessage}</p>}
+
+          {globalCollaborators.length > 0 && (
+            <div style={{ marginTop: 20 }}>
+              <h4>Existing global profiles</h4>
+              {globalCollaborators.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    borderTop: "1px solid #ccc",
+                    padding: "10px 0",
+                  }}
+                >
+                  <strong>{item.artistName}</strong>
+                  <p>
+                    Projects:{" "}
+                    {item.projects.length
+                      ? item.projects.map((p) => p.name).join(", ")
+                      : "None"}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         <div style={{ display: "grid", gap: 16, marginBottom: 24 }}>
           {project.collaborators.map((collaborator) => (
