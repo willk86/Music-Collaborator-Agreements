@@ -80,6 +80,10 @@ type AgreementSignature = {
   signerEmail: string | null;
   signatureData: string | null;
   signedAt: string | null;
+  signedPdf: {
+    fileName: string;
+    createdAt: string;
+  } | null;
 };
 
 type SigningLink = {
@@ -756,7 +760,31 @@ export default function Home() {
       }}
     >
       <header style={{ marginBottom: 40 }}>
-        <h1 style={{ fontSize: 32 }}>Collaborator Agreements</h1>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 16,
+            marginBottom: 24,
+          }}
+        >
+          <h1 style={{ fontSize: 32 }}>Collaborator Agreements</h1>
+
+          <button
+            type="button"
+            onClick={async () => {
+              await fetch("/api/auth/logout", { method: "POST" });
+              window.location.assign("/login");
+            }}
+            style={{
+              padding: "10px 16px",
+              cursor: "pointer",
+            }}
+          >
+            Log out
+          </button>
+        </div>
 
         <h2 style={{ fontSize: 24 }}>{project.name}</h2>
         <p>Type: {project.projectType}</p>
@@ -1156,11 +1184,28 @@ export default function Home() {
                   <strong>{signature.signerName}</strong>
 
                   {signature.signedAt ? (
-                    <p>
-                      <span style={{ color: "green" }}>Signed</span>
-                      {" — "}
-                      {new Date(signature.signedAt).toLocaleString()}
-                    </p>
+                    <div>
+                      <p>
+                        <span style={{ color: "green" }}>Signed</span>
+                        {" — "}
+                        {new Date(signature.signedAt).toLocaleString()}
+                      </p>
+
+                      {signature.signedPdf && (
+                        <div style={{ marginTop: 8 }}>
+                          <p>Archived PDF: {signature.signedPdf.fileName}</p>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              window.location.href = `/api/agreements/signatures/${signature.id}/pdf`;
+                            }}
+                          >
+                            Download signed PDF
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   ) : (
                     <>
                       <p>Awaiting signature</p>
