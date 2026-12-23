@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 const MAX_ATTEMPTS = 5;
 const WINDOW_MS = 15 * 60 * 1000;
 const LOCKOUT_MS = 15 * 60 * 1000;
+const RECORD_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 function getIdentifier(_request: NextRequest) {
   const secret = process.env.AUTH_SECRET;
@@ -19,7 +20,16 @@ function getIdentifier(_request: NextRequest) {
 }
 
 export async function isLoginBlocked(request: NextRequest) {
+  const now = new Date();
   const identifier = getIdentifier(request);
+
+  await prisma.loginAttempt.deleteMany({
+    where: {
+      updatedAt: {
+        lt: new Date(now.getTime() - RECORD_RETENTION_MS),
+      },
+    },
+  });
 
   const attempt = await prisma.loginAttempt.findUnique({
     where: { identifier },
@@ -27,7 +37,7 @@ export async function isLoginBlocked(request: NextRequest) {
 
   if (!attempt?.blockedUntil) return false;
 
-  return attempt.blockedUntil > new Date();
+  return attempt.blockedUntil > now;
 }
 
 export async function recordFailedLogin(request: NextRequest) {
