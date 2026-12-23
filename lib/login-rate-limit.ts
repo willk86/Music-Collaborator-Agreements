@@ -1,4 +1,3 @@
-
 import { createHmac } from "crypto";
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -7,12 +6,7 @@ const MAX_ATTEMPTS = 5;
 const WINDOW_MS = 15 * 60 * 1000;
 const LOCKOUT_MS = 15 * 60 * 1000;
 
-function getIdentifier(request: NextRequest) {
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  const realIp = request.headers.get("x-real-ip");
-
-  const ip = forwardedFor?.split(",")[0]?.trim() || realIp || "unknown";
-
+function getIdentifier(_request: NextRequest) {
   const secret = process.env.AUTH_SECRET;
 
   if (!secret) {
@@ -20,7 +14,7 @@ function getIdentifier(request: NextRequest) {
   }
 
   return createHmac("sha256", secret)
-    .update(ip)
+    .update("shared-login-limit")
     .digest("hex");
 }
 
@@ -33,11 +27,7 @@ export async function isLoginBlocked(request: NextRequest) {
 
   if (!attempt?.blockedUntil) return false;
 
-  if (attempt.blockedUntil <= new Date()) {
-    return false;
-  }
-
-  return true;
+  return attempt.blockedUntil > new Date();
 }
 
 export async function recordFailedLogin(request: NextRequest) {
