@@ -141,3 +141,12 @@ model AuditEvent {
   project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
   agreementVersion AgreementVersion? @relation(fields: [agreementVersionId], references: [id])
 }
+
+
+model LoginAttempt {
+  identifier      String   @id
+  failedAttempts  Int      @default(0)
+  windowStartedAt DateTime @default(now())
+  blockedUntil    DateTime?
+  updatedAt       DateTime @updatedAt
+}
