@@ -1,6 +1,6 @@
 
 import { createHash } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { prisma } from "@/lib/prisma";
@@ -190,10 +190,14 @@ async function generateSignedPdf(
   return Buffer.from(pdfBytes);
 }
 
+
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  let filePath: string | null = null;
+  let fileCreated = false;
+
   try {
     // Reject requests from other websites.
     const origin = request.headers.get("origin");
@@ -394,28 +398,26 @@ export async function POST(
 
       await mkdir(storageDirectory, { recursive: true });
 
-      const filePath = path.join(storageDirectory, fileName);
+      filePath = path.join(storageDirectory, fileName);
 
-      
-// Save the archive copy before completing the database transaction.
-await writeFile(filePath, pdfBytes);
+      await writeFile(filePath, pdfBytes, { flag: "wx" });
+      fileCreated = true;
 
-// Record the archived PDF in the database.
-await tx.signedAgreementPdf.create({
-  data: {
-    signatureId: signature.id,
-    fileName,
-    storagePath: `signed-agreements/${fileName}`,
-  },
-});
+      await tx.signedAgreementPdf.create({
+        data: {
+          signatureId: signature.id,
+          fileName,
+          storagePath: `signed-agreements/${fileName}`,
+        },
+      });
 
-return {
-  pdfBytes,
-  fileName,
-};
-});
+      return {
+        pdfBytes,
+        fileName,
+      };
+    });
 
-return new NextResponse(result.pdfBytes, {
+    return new NextResponse(result.pdfBytes, {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
@@ -425,6 +427,15 @@ return new NextResponse(result.pdfBytes, {
       },
     });
   } catch (error) {
+    // Remove an archive file if the database transaction fails.
+    if (fileCreated && filePath) {
+      try {
+        await unlink(filePath);
+      } catch (cleanupError) {
+        console.error("Signed PDF cleanup failed:", cleanupError);
+      }
+    }
+
     const message =
       error instanceof Error ? error.message : "Unknown error";
 
