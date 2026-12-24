@@ -195,6 +195,36 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    // Reject requests from other websites.
+    const origin = request.headers.get("origin");
+
+    if (!origin) {
+      return NextResponse.json(
+        { error: "Missing request origin." },
+        { status: 403 }
+      );
+    }
+
+    let suppliedOrigin: string;
+
+    try {
+      suppliedOrigin = new URL(origin).origin;
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid request origin." },
+        { status: 403 }
+      );
+    }
+
+    const expectedOrigin = new URL(request.url).origin;
+
+    if (suppliedOrigin !== expectedOrigin) {
+      return NextResponse.json(
+        { error: "Cross-origin signing requests are not allowed." },
+        { status: 403 }
+      );
+    }
+
     const { id: agreementVersionId } = await params;
     const body = await request.json();
 
