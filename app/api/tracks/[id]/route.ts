@@ -48,6 +48,25 @@ export async function PUT(
       );
     }
 
+    const project = await prisma.project.findUnique({
+  where: { id: track.projectId },
+  select: { status: true },
+});
+
+if (!project) {
+  return NextResponse.json(
+    { error: "Project not found." },
+    { status: 404 },
+  );
+}
+
+if (project.status === "ARCHIVED") {
+  return NextResponse.json(
+    { error: "Archived projects cannot be modified." },
+    { status: 409 },
+  );
+}
+
     const memberships = await prisma.projectCollaborator.findMany({
       where: {
         projectId: track.projectId,

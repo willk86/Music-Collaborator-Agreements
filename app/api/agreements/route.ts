@@ -159,6 +159,10 @@ export async function POST(request: Request) {
         throw new Error("PROJECT_NOT_FOUND");
       }
 
+      if (project.status === "ARCHIVED") {
+        throw new Error("PROJECT_ARCHIVED");
+      }
+
       if (project.tracks.length === 0) {
         throw new Error("PROJECT_HAS_NO_TRACKS");
       }
@@ -370,6 +374,13 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Project not found." },
         { status: 404 }
+      );
+    }
+
+    if (message === "PROJECT_ARCHIVED") {
+      return NextResponse.json(
+        { error: "Archived projects cannot receive new agreements." },
+        { status: 409 },
       );
     }
 

@@ -55,8 +55,8 @@ export async function PUT(
     }
 
     const existingProject = await prisma.project.findUnique({
-      where: { id },
-      select: { id: true },
+        where: { id },
+        select: { id: true, status: true },
     });
 
     if (!existingProject) {
@@ -64,6 +64,13 @@ export async function PUT(
         { error: "Project not found." },
         { status: 404 }
       );
+    }
+
+    if (existingProject.status === "ARCHIVED") {
+        return NextResponse.json(
+            { error: "Archived projects cannot be modified." },
+            { status: 409 },
+        );
     }
 
     const project = await prisma.project.update({

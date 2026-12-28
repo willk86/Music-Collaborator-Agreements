@@ -1673,7 +1673,7 @@ export default function Home() {
                               onClick={async () => {
                                 try {
                                   await navigator.clipboard.writeText(
-                                    `${window.location.origin}${signingLink.url}`,
+                                    signingLink.url,
                                   );
                                   setAgreementMessage(
                                     `Signing link for ${signingLink.artistName} copied.`,
