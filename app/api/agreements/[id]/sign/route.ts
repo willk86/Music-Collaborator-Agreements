@@ -1,7 +1,9 @@
 
 import { createHash } from "node:crypto";
-import { mkdir, writeFile, unlink } from "node:fs/promises";
-import path from "node:path";
+import {
+  uploadSignedPdf,
+  deleteSignedPdf,
+} from "@/lib/s3";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
@@ -195,8 +197,8 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  let filePath: string | null = null;
-  let fileCreated = false;
+  let storageKey: string | null = null;
+  let pdfUploaded = false;
 
   try {
     // Reject requests from other websites.
@@ -390,31 +392,23 @@ export async function POST(
         `${safeProjectName}_v${signature.agreementVersion.version}_` +
         `${safeSignerName}_${signature.id}.pdf`;
 
-      const storageDirectory = path.join(
-        process.cwd(),
-        "private",
-        "signed-agreements"
-      );
+      storageKey = `signed-agreements/${fileName}`;
 
-      await mkdir(storageDirectory, { recursive: true });
+await uploadSignedPdf(storageKey, pdfBytes);
+pdfUploaded = true;
 
-      filePath = path.join(storageDirectory, fileName);
+await tx.signedAgreementPdf.create({
+  data: {
+    signatureId: signature.id,
+    fileName,
+    storagePath: storageKey,
+  },
+});
 
-      await writeFile(filePath, pdfBytes, { flag: "wx" });
-      fileCreated = true;
-
-      await tx.signedAgreementPdf.create({
-        data: {
-          signatureId: signature.id,
-          fileName,
-          storagePath: `signed-agreements/${fileName}`,
-        },
-      });
-
-      return {
-        pdfBytes,
-        fileName,
-      };
+return {
+  pdfBytes,
+  fileName,
+};
     });
 
     return new NextResponse(result.pdfBytes, {
@@ -428,13 +422,36 @@ export async function POST(
     });
   } catch (error) {
     // Remove an archive file if the database transaction fails.
-    if (fileCreated && filePath) {
-      try {
-        await unlink(filePath);
+    if (pdfUploaded && storageKey) {
+    try {
+        await deleteSignedPdf(storageKey);
       } catch (cleanupError) {
-        console.error("Signed PDF cleanup failed:", cleanupError);
-      }
+        console.error(
+          "Failed to clean up uploaded S3 PDF:",
+        cleanupError
+      );
     }
+  }
+    if (pdfUploaded && storageKey) {
+  try {
+    await deleteSignedPdf(storageKey);
+  } catch (cleanupError) {
+    console.error(
+      "Failed to clean up uploaded S3 PDF:",
+      cleanupError
+    );
+  }
+}
+    if (pdfUploaded && storageKey) {
+  try {
+    await deleteSignedPdf(storageKey);
+  } catch (cleanupError) {
+    console.error(
+      "Failed to clean up uploaded S3 PDF:",
+      cleanupError
+    );
+  }
+}
 
     const message =
       error instanceof Error ? error.message : "Unknown error";

@@ -115,6 +115,10 @@ export default function Home() {
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
   const [savingTrackId, setSavingTrackId] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState("");
+  const [newTrackTitle, setNewTrackTitle] = useState("");
+  const [newTrackArtistDisplayName, setNewTrackArtistDisplayName] =
+    useState("");
+  const [creatingTrack, setCreatingTrack] = useState(false);
 
   const [collaboratorForm, setCollaboratorForm] = useState({
     artistName: "",
@@ -485,6 +489,61 @@ export default function Home() {
     }));
   }
 
+  async function createTrack(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (!project || !newTrackTitle.trim()) return;
+
+    setCreatingTrack(true);
+    setError("");
+    setSaveMessage("");
+
+    try {
+      const response = await fetch("/api/tracks", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          projectId: project.id,
+          title: newTrackTitle.trim(),
+          artistDisplayName: newTrackArtistDisplayName.trim() || project.name,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Failed to create track.");
+      }
+
+      setProject((current) => {
+        if (!current) return current;
+
+        return {
+          ...current,
+          tracks: [...current.tracks, result],
+        };
+      });
+
+      setProjects((current) =>
+        current.map((item) =>
+          item.id === project.id
+            ? { ...item, tracks: [...item.tracks, result] }
+            : item,
+        ),
+      );
+
+      setNewTrackTitle("");
+      setNewTrackArtistDisplayName("");
+      setSaveMessage(`${result.title} created successfully.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Track creation failed.");
+    } finally {
+      setCreatingTrack(false);
+    }
+  }
+
   async function saveTrack(track: Track) {
     if (!project) return;
 
@@ -530,6 +589,86 @@ export default function Home() {
       setError(err instanceof Error ? err.message : "Save failed.");
     } finally {
       setSavingTrackId(null);
+    }
+  }
+
+  async function removeCollaborator(collaborator: Collaborator) {
+    if (!project) return;
+
+    const confirmed = window.confirm(
+      `Remove ${collaborator.artistName} from ${project.name}? Their global profile will remain available.`,
+    );
+
+    if (!confirmed) return;
+
+    setError("");
+    setCollaboratorMessage("");
+
+    try {
+      const response = await fetch(
+        `/api/collaborators/${collaborator.id}?projectId=${project.id}`,
+        { method: "DELETE" },
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Failed to remove collaborator.");
+      }
+
+      setProject((current) => {
+        if (!current) return current;
+
+        return {
+          ...current,
+          collaborators: current.collaborators.filter(
+            (item) => item.id !== collaborator.id,
+          ),
+          tracks: current.tracks.map((track) => ({
+            ...track,
+            contributions: track.contributions.filter(
+              (contribution) => contribution.collaboratorId !== collaborator.id,
+            ),
+          })),
+        };
+      });
+
+      setProjects((current) =>
+        current.map((item) =>
+          item.id === project.id
+            ? {
+                ...item,
+                collaborators: item.collaborators.filter(
+                  (entry) => entry.id !== collaborator.id,
+                ),
+                tracks: item.tracks.map((track) => ({
+                  ...track,
+                  contributions: track.contributions.filter(
+                    (contribution) =>
+                      contribution.collaboratorId !== collaborator.id,
+                  ),
+                })),
+              }
+            : item,
+        ),
+      );
+
+      setAgreements((current) =>
+        current.map((agreement) => ({
+          ...agreement,
+          signatures: agreement.signatures.filter(
+            (signature) => signature.projectCollaboratorId !== collaborator.id,
+          ),
+        })),
+      );
+
+      setCollaboratorMessage(
+        `${collaborator.artistName} removed from this project.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Collaborator removal failed.",
+      );
     }
   }
 
@@ -1019,6 +1158,17 @@ export default function Home() {
               >
                 Edit collaborator
               </button>
+              <button
+                onClick={() => removeCollaborator(collaborator)}
+                style={{
+                  padding: "8px 12px",
+                  marginTop: 8,
+                  marginLeft: 8,
+                  color: "#b00020",
+                }}
+              >
+                Remove from project
+              </button>
             </div>
           ))}
         </div>
@@ -1302,6 +1452,41 @@ export default function Home() {
 
       <section>
         <h2>Tracks</h2>
+
+        <form
+          onSubmit={createTrack}
+          style={{
+            display: "grid",
+            gap: 12,
+            maxWidth: 450,
+            marginBottom: 24,
+          }}
+        >
+          <label>
+            Track title
+            <input
+              value={newTrackTitle}
+              onChange={(e) => setNewTrackTitle(e.target.value)}
+              required
+              placeholder="Enter track title"
+              style={{ display: "block", width: "100%", padding: 10 }}
+            />
+          </label>
+
+          <label>
+            Artist display name
+            <input
+              value={newTrackArtistDisplayName}
+              onChange={(e) => setNewTrackArtistDisplayName(e.target.value)}
+              placeholder={project.name}
+              style={{ display: "block", width: "100%", padding: 10 }}
+            />
+          </label>
+
+          <button type="submit" disabled={creatingTrack}>
+            {creatingTrack ? "Creating..." : "Add track"}
+          </button>
+        </form>
 
         <div style={{ display: "grid", gap: 24 }}>
           {project.tracks.map((track) => {

@@ -1,8 +1,11 @@
-
-import { readFile } from "fs/promises";
-import path from "path";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import {
+  downloadSignedPdf,
+  uploadSignedPdf,
+} from "@/lib/s3";
 
 type RouteContext = {
   params: Promise<{
@@ -30,20 +33,45 @@ export async function GET(
       );
     }
 
-    const privateDirectory = path.resolve(process.cwd(), "private");
-    const filePath = path.resolve(
-      privateDirectory,
-      archivedPdf.storagePath
-    );
+    let pdf: Buffer;
 
-    if (!filePath.startsWith(privateDirectory + path.sep)) {
-      return NextResponse.json(
-        { error: "Invalid file path." },
-        { status: 400 }
+    try {
+      pdf = await downloadSignedPdf(archivedPdf.storagePath);
+    } catch (s3Error) {
+      const privateDirectory = path.resolve(
+        process.cwd(),
+        "private"
       );
-    }
 
-    const pdf = await readFile(filePath);
+      const filePath = path.resolve(
+        privateDirectory,
+        archivedPdf.storagePath
+      );
+
+      if (!filePath.startsWith(privateDirectory + path.sep)) {
+        return NextResponse.json(
+          { error: "Invalid file path." },
+          { status: 400 }
+        );
+      }
+
+      try {
+        pdf = await readFile(filePath);
+
+        await uploadSignedPdf(
+          archivedPdf.storagePath,
+          pdf
+        );
+      } catch (localError) {
+        console.error("S3 download failed:", s3Error);
+        console.error("Local PDF migration failed:", localError);
+
+        return NextResponse.json(
+          { error: "Unable to retrieve signed PDF." },
+          { status: 500 }
+        );
+      }
+    }
 
     return new NextResponse(new Uint8Array(pdf), {
       status: 200,

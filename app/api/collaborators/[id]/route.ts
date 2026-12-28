@@ -103,3 +103,88 @@ export async function PUT(
     );
   }
 }
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const { searchParams } = new URL(request.url);
+    const projectId = searchParams.get("projectId");
+
+    if (!projectId) {
+      return NextResponse.json(
+        { error: "Project ID is required." },
+        { status: 400 }
+      );
+    }
+
+    const membership = await prisma.projectCollaborator.findFirst({
+      where: {
+        id,
+        projectId,
+      },
+      include: {
+        signatures: {
+          include: {
+            agreementVersion: {
+              include: {
+                signatures: {
+                  select: { signedAt: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!membership) {
+      return NextResponse.json(
+        { error: "Collaborator not found in this project." },
+        { status: 404 }
+      );
+    }
+
+    const hasSignedAgreement = membership.signatures.some((signature) =>
+      signature.agreementVersion.signatures.some(
+        (agreementSignature) => agreementSignature.signedAt !== null
+      )
+    );
+
+    if (hasSignedAgreement) {
+      return NextResponse.json(
+        {
+          error:
+            "This collaborator belongs to an agreement that has already been signed. Their project membership cannot be removed without affecting signed agreement history.",
+        },
+        { status: 409 }
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.agreementSignature.deleteMany({
+        where: {
+          projectCollaboratorId: id,
+        },
+      });
+
+      await tx.projectCollaborator.delete({
+        where: { id },
+      });
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: "Collaborator removed from this project.",
+    });
+  } catch (error) {
+    console.error("Collaborator removal failed:", error);
+
+    return NextResponse.json(
+      { error: "Could not remove collaborator from this project." },
+      { status: 500 }
+    );
+  }
+}
