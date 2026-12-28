@@ -119,6 +119,10 @@ export default function Home() {
   const [newProjectType, setNewProjectType] = useState("ALBUM");
   const [creatingProject, setCreatingProject] = useState(false);
   const [projectMessage, setProjectMessage] = useState("");
+  const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
+  const [deleteConfirmationName, setDeleteConfirmationName] = useState("");
+  const [deletingProject, setDeletingProject] = useState(false);
+  const [deleteProjectMessage, setDeleteProjectMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
@@ -174,10 +178,14 @@ export default function Home() {
 
         const data: Project[] = await response.json();
 
-        setProjects(data);
+        const activeProjects = data.filter(
+          (item) => item.status !== "ARCHIVED",
+        );
 
-        const sls = data.find((item) => item.name === "SLS");
-        const initialProject = sls || data[0] || null;
+        setProjects(activeProjects);
+
+        const sls = activeProjects.find((item) => item.name === "SLS");
+        const initialProject = sls || activeProjects[0] || null;
 
         setProject(initialProject);
       } catch (err) {
@@ -904,7 +912,17 @@ export default function Home() {
     return <main style={{ padding: 40 }}>Error: {error}</main>;
   }
 
-  if (!project) return <main style={{ padding: 40 }}>Project not found.</main>;
+  if (!project) {
+    return (
+      <main style={{ padding: 40 }}>
+        <h1>Collaborator Agreements</h1>
+        <p>No active projects. Create a project to get started.</p>
+        <button type="button" onClick={() => window.location.reload()}>
+          Refresh
+        </button>
+      </main>
+    );
+  }
 
   return (
     <main
@@ -972,13 +990,139 @@ export default function Home() {
                 marginTop: 8,
               }}
             >
-              {projects.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} ({item.projectType})
-                </option>
-              ))}
+              {projects
+                .filter((item) => item.status !== "ARCHIVED")
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} ({item.projectType})
+                  </option>
+                ))}
             </select>
           </label>
+        </div>
+
+        <div
+          style={{
+            marginTop: 24,
+            marginBottom: 24,
+            padding: 16,
+            border: "1px solid #b55",
+            borderRadius: 8,
+            maxWidth: 400,
+          }}
+        >
+          <h3>Delete project</h3>
+
+          <p>
+            Projects with signed agreements will be archived instead of
+            permanently deleted. Their signed records and PDFs will be
+            preserved.
+          </p>
+
+          {!showDeleteConfirmation ? (
+            <button
+              type="button"
+              onClick={() => {
+                setShowDeleteConfirmation(true);
+                setDeleteConfirmationName("");
+                setDeleteProjectMessage("");
+              }}
+              style={{ padding: "8px 12px", cursor: "pointer" }}
+            >
+              Delete / archive this project
+            </button>
+          ) : (
+            <div style={{ display: "grid", gap: 10 }}>
+              <p>
+                To confirm, type the exact project name:{" "}
+                <strong>{project.name}</strong>
+              </p>
+
+              <input
+                type="text"
+                value={deleteConfirmationName}
+                onChange={(event) =>
+                  setDeleteConfirmationName(event.target.value)
+                }
+                placeholder="Project name"
+                style={{ padding: 8, width: "100%" }}
+              />
+
+              <button
+                type="button"
+                disabled={
+                  deletingProject || deleteConfirmationName !== project.name
+                }
+                onClick={async () => {
+                  setDeletingProject(true);
+                  setDeleteProjectMessage("");
+
+                  try {
+                    const response = await fetch(
+                      `/api/projects/${project.id}`,
+                      {
+                        method: "DELETE",
+                      },
+                    );
+
+                    const data = await response.json();
+
+                    if (!response.ok) {
+                      throw new Error(data.error || "Project action failed.");
+                    }
+
+                    const remainingProjects = projects.filter(
+                      (item) =>
+                        item.id !== project.id && item.status !== "ARCHIVED",
+                    );
+
+                    setProjects((current) =>
+                      current.map((item) =>
+                        item.id === project.id
+                          ? { ...item, status: "ARCHIVED" }
+                          : item,
+                      ),
+                    );
+
+                    setProject(remainingProjects[0] || null);
+                    setShowDeleteConfirmation(false);
+                    setDeleteConfirmationName("");
+
+                    setDeleteProjectMessage(
+                      data.action === "ARCHIVED"
+                        ? "Project archived. Signed agreements and PDFs were preserved."
+                        : "Project permanently deleted.",
+                    );
+                  } catch (err) {
+                    setDeleteProjectMessage(
+                      err instanceof Error
+                        ? err.message
+                        : "Failed to delete or archive project.",
+                    );
+                  } finally {
+                    setDeletingProject(false);
+                  }
+                }}
+                style={{ padding: "8px 12px", cursor: "pointer" }}
+              >
+                {deletingProject ? "Processing..." : "Confirm"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDeleteConfirmation(false);
+                  setDeleteConfirmationName("");
+                }}
+                disabled={deletingProject}
+                style={{ padding: "8px 12px", cursor: "pointer" }}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {deleteProjectMessage && <p>{deleteProjectMessage}</p>}
         </div>
 
         <form
