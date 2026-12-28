@@ -4,6 +4,39 @@ import { NextResponse } from "next/server";
 
 const PROJECT_TYPES = ["ALBUM", "EP", "SINGLE", "OTHER"];
 
+const DEFAULT_ROLE_WEIGHTS = {
+  lyrics: 40,
+  production: 30,
+  mixing: 20,
+  mastering: 10,
+};
+
+function formatProject(project: any) {
+  const { roleWeightsJson, ...projectData } = project;
+
+  return {
+    ...projectData,
+    roleWeights: JSON.parse(roleWeightsJson),
+    collaborators: project.collaborators?.map((membership: any) => ({
+      id: membership.id,
+      artistName: membership.collaborator.artistName,
+      legalName: membership.collaborator.legalName,
+      email: membership.collaborator.email,
+    })),
+    tracks: project.tracks?.map((track: any) => ({
+      ...track,
+      contributions: track.contributions.map((contribution: any) => ({
+        id: contribution.id,
+        collaboratorId: contribution.projectCollaboratorId,
+        role: contribution.role,
+        collaborator: {
+          artistName: contribution.projectCollaborator.collaborator.artistName,
+        },
+      })),
+    })),
+  };
+}
+
 export async function GET() {
   try {
     const projects = await prisma.project.findMany({
@@ -31,29 +64,7 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
     });
 
-    const formattedProjects = projects.map((project) => ({
-      ...project,
-      collaborators: project.collaborators.map((membership) => ({
-        id: membership.id,
-        artistName: membership.collaborator.artistName,
-        legalName: membership.collaborator.legalName,
-        email: membership.collaborator.email,
-      })),
-      tracks: project.tracks.map((track) => ({
-        ...track,
-        contributions: track.contributions.map((contribution) => ({
-          id: contribution.id,
-          collaboratorId: contribution.projectCollaboratorId,
-          role: contribution.role,
-          collaborator: {
-            artistName:
-              contribution.projectCollaborator.collaborator.artistName,
-          },
-        })),
-      })),
-    }));
-
-    return NextResponse.json(formattedProjects);
+    return NextResponse.json(projects.map(formatProject));
   } catch (error) {
     console.error("Failed to fetch projects:", error);
 
@@ -109,10 +120,11 @@ export async function POST(request: Request) {
         name,
         projectType,
         plannedReleaseDate,
+        roleWeightsJson: JSON.stringify(DEFAULT_ROLE_WEIGHTS),
       },
     });
 
-    return NextResponse.json(project, { status: 201 });
+    return NextResponse.json(formatProject(project), { status: 201 });
   } catch (error) {
     console.error("Project creation failed:", error);
 

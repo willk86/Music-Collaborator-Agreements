@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 
-const ROLE_WEIGHTS: Record<string, number> = {
+const DEFAULT_ROLE_WEIGHTS: Record<string, number> = {
   lyrics: 40,
   production: 30,
   mixing: 20,
@@ -51,18 +51,22 @@ type Project = {
   projectType: string;
   plannedReleaseDate: string | null;
   status: string;
+  roleWeights: Record<string, number>;
   tracks: Track[];
   collaborators: Collaborator[];
 };
 
-function calculateSplits(contributions: Contribution[]) {
+function calculateSplits(
+  contributions: Contribution[],
+  roleWeights: Record<string, number>,
+) {
   const totals: Record<string, number> = {};
 
   for (const role of ROLES) {
     const members = contributions.filter((c) => c.role === role);
     if (!members.length) continue;
 
-    const share = ROLE_WEIGHTS[role] / members.length;
+    const share = roleWeights[role] / members.length;
 
     for (const member of members) {
       const name = member.collaborator.artistName;
@@ -106,6 +110,11 @@ type AgreementVersion = {
 export default function Home() {
   const [project, setProject] = useState<Project | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [roleWeightsForm, setRoleWeightsForm] =
+    useState<Record<string, number>>(DEFAULT_ROLE_WEIGHTS);
+
+  const [savingRoleWeights, setSavingRoleWeights] = useState(false);
+  const [roleWeightsMessage, setRoleWeightsMessage] = useState("");
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectType, setNewProjectType] = useState("ALBUM");
   const [creatingProject, setCreatingProject] = useState(false);
@@ -180,6 +189,13 @@ export default function Home() {
 
     fetchProjects();
   }, []);
+
+  useEffect(() => {
+    if (project) {
+      setRoleWeightsForm(project.roleWeights);
+      setRoleWeightsMessage("");
+    }
+  }, [project]);
 
   useEffect(() => {
     if (!project?.id) {
@@ -966,6 +982,132 @@ export default function Home() {
         </div>
 
         <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+
+            const total = ROLES.reduce(
+              (sum, role) => sum + roleWeightsForm[role],
+              0,
+            );
+
+            if (total !== 100) {
+              setRoleWeightsMessage("Percentages must total exactly 100%.");
+              return;
+            }
+
+            setSavingRoleWeights(true);
+            setRoleWeightsMessage("");
+
+            try {
+              const response = await fetch(
+                `/api/projects/${project.id}/role-weights`,
+                {
+                  method: "PUT",
+                  headers: {
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    roleWeights: roleWeightsForm,
+                  }),
+                },
+              );
+
+              const data = await response.json();
+
+              if (!response.ok) {
+                throw new Error(data.error || "Failed to save role weights.");
+              }
+
+              const updatedProject = {
+                ...project,
+                roleWeights: data.roleWeights,
+              };
+
+              setProject(updatedProject);
+
+              setProjects((current) =>
+                current.map((item) =>
+                  item.id === project.id ? updatedProject : item,
+                ),
+              );
+
+              setRoleWeightsForm(data.roleWeights);
+              setRoleWeightsMessage("Role percentages saved successfully.");
+            } catch (err) {
+              setRoleWeightsMessage(
+                err instanceof Error
+                  ? err.message
+                  : "Failed to save role percentages.",
+              );
+            } finally {
+              setSavingRoleWeights(false);
+            }
+          }}
+          style={{
+            display: "grid",
+            gap: 12,
+            maxWidth: 400,
+            marginTop: 24,
+            marginBottom: 32,
+            padding: 16,
+            border: "1px solid #888",
+            borderRadius: 8,
+          }}
+        >
+          <h3>Revenue allocation</h3>
+
+          <p>
+            Set the percentage allocated to each contribution role. The total
+            must equal exactly 100%.
+          </p>
+
+          {ROLES.map((role) => (
+            <label key={role}>
+              {role.charAt(0).toUpperCase() + role.slice(1)} (%)
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="1"
+                required
+                value={roleWeightsForm[role]}
+                onChange={(e) => {
+                  setRoleWeightsForm((current) => ({
+                    ...current,
+                    [role]: e.target.value === "" ? 0 : Number(e.target.value),
+                  }));
+                  setRoleWeightsMessage("");
+                }}
+                style={{
+                  display: "block",
+                  width: "100%",
+                  padding: 8,
+                  marginTop: 6,
+                }}
+              />
+            </label>
+          ))}
+
+          <strong>
+            Total: {ROLES.reduce((sum, role) => sum + roleWeightsForm[role], 0)}
+            %
+          </strong>
+
+          <button
+            type="submit"
+            disabled={
+              savingRoleWeights ||
+              ROLES.reduce((sum, role) => sum + roleWeightsForm[role], 0) !==
+                100
+            }
+          >
+            {savingRoleWeights ? "Saving..." : "Save percentages"}
+          </button>
+
+          {roleWeightsMessage && <p>{roleWeightsMessage}</p>}
+        </form>
+
+        <form
           onSubmit={createProject}
           style={{
             display: "grid",
@@ -1490,7 +1632,10 @@ export default function Home() {
 
         <div style={{ display: "grid", gap: 24 }}>
           {project.tracks.map((track) => {
-            const splits = calculateSplits(track.contributions);
+            const splits = calculateSplits(
+              track.contributions,
+              project.roleWeights,
+            );
             const missingRoles = ROLES.filter(
               (role) => !track.contributions.some((c) => c.role === role),
             );

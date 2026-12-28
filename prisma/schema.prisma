@@ -14,6 +14,7 @@ model Project {
   projectType        String   @default("ALBUM")
   plannedReleaseDate DateTime?
   status             String   @default("DRAFT")
+  roleWeightsJson    String   @default("{\"lyrics\":40,\"production\":30,\"mixing\":20,\"mastering\":10}")
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

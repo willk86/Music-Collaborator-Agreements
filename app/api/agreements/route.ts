@@ -13,11 +13,42 @@ const ROLE_WEIGHTS: Record<string, number> = {
   mastering: 10,
 };
 
-const ROLES = ["lyrics", "production", "mixing", "mastering"];
+const ROLES = ["lyrics", "production", "mixing", "mastering"] as const;
+
+type RoleWeights = Record<(typeof ROLES)[number], number>;
 
 const SIGNING_LINK_EXPIRY_DAYS = 7;
 
-function calculateTrackSplits(contributions: any[]) {
+function parseRoleWeights(json: string): RoleWeights {
+  const weights = JSON.parse(json);
+
+  if (
+    !weights ||
+    typeof weights !== "object" ||
+    ROLES.some(
+      (role) =>
+        typeof weights[role] !== "number" ||
+        !Number.isInteger(weights[role]) ||
+        weights[role] < 0 ||
+        weights[role] > 100
+    ) ||
+    ROLES.reduce((total, role) => total + weights[role], 0) !== 100
+  ) {
+    throw new Error("Project role weights must be valid percentages totaling 100.");
+  }
+
+  return {
+    lyrics: weights.lyrics,
+    production: weights.production,
+    mixing: weights.mixing,
+    mastering: weights.mastering,
+  };
+}
+
+function calculateTrackSplits(
+  contributions: any[],
+  roleWeights: RoleWeights
+) {
   const totals: Record<string, number> = {};
 
   for (const role of ROLES) {
@@ -27,7 +58,7 @@ function calculateTrackSplits(contributions: any[]) {
 
     if (members.length === 0) continue;
 
-    const share = ROLE_WEIGHTS[role] / members.length;
+    const share = roleWeights[role] / members.length;
 
     for (const member of members) {
       const membershipId = member.projectCollaboratorId;
@@ -140,6 +171,8 @@ export async function POST(request: Request) {
         project.collaborators.map((membership) => membership.id)
       );
 
+      const roleWeights = parseRoleWeights(project.roleWeightsJson);
+      
       const tracks = project.tracks.map((track) => {
         for (const contribution of track.contributions) {
           if (
@@ -151,7 +184,7 @@ export async function POST(request: Request) {
           }
         }
 
-        const splits = calculateTrackSplits(track.contributions);
+        const splits = calculateTrackSplits(track.contributions, roleWeights);
 
         const totalAllocation = Object.values(splits).reduce(
           (total, share) => total + share,
@@ -223,7 +256,7 @@ export async function POST(request: Request) {
         tracks,
         revenueCalculation: {
           method: "ROLE_WEIGHTED",
-          roleWeights: ROLE_WEIGHTS,
+          roleWeights,
           description:
             "Each role's weight is divided equally among the collaborators credited for that role on each track.",
         },
