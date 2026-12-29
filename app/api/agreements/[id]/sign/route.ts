@@ -420,41 +420,21 @@ return {
         "Cache-Control": "no-store, private",
       },
     });
-  } catch (error) {
-    // Remove an archive file if the database transaction fails.
-    if (pdfUploaded && storageKey) {
-    try {
-        await deleteSignedPdf(storageKey);
-      } catch (cleanupError) {
-        console.error(
-          "Failed to clean up uploaded S3 PDF:",
-        cleanupError
-      );
-    }
-  }
-    if (pdfUploaded && storageKey) {
-  try {
-    await deleteSignedPdf(storageKey);
-  } catch (cleanupError) {
-    console.error(
-      "Failed to clean up uploaded S3 PDF:",
-      cleanupError
-    );
-  }
-}
-    if (pdfUploaded && storageKey) {
-  try {
-    await deleteSignedPdf(storageKey);
-  } catch (cleanupError) {
-    console.error(
-      "Failed to clean up uploaded S3 PDF:",
-      cleanupError
-    );
-  }
-}
+} catch (error) {
+      // Remove the uploaded PDF if the database transaction fails.
+      if (pdfUploaded && storageKey) {
+        try {
+          await deleteSignedPdf(storageKey);
+        } catch (cleanupError) {
+          console.error(
+            "Failed to clean up uploaded S3 PDF:",
+            cleanupError
+          );
+        }
+      }
 
-    const message =
-      error instanceof Error ? error.message : "Unknown error";
+      const message =
+        error instanceof Error ? error.message : "Unknown error";
 
     if (message === "INVALID_OR_EXPIRED_LINK") {
       return NextResponse.json(

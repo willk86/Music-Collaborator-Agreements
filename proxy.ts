@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import {
   ADMIN_SESSION_COOKIE,
@@ -8,11 +7,15 @@ import {
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Public login routes
+  // Public authentication and initial setup routes
   if (
     pathname === "/login" ||
+    pathname === "/register" ||
+    pathname === "/setup" ||
     pathname === "/api/auth/login" ||
-    pathname === "/api/auth/logout"
+    pathname === "/api/auth/register" ||
+    pathname === "/api/auth/logout" ||
+    pathname === "/api/auth/setup"
   ) {
     return NextResponse.next();
   }
@@ -38,7 +41,6 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // API requests receive JSON instead of an HTML redirect.
   if (pathname.startsWith("/api/")) {
     return NextResponse.json(
       { error: "Unauthorized. Please log in." },

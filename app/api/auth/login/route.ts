@@ -1,10 +1,10 @@
-
-import { createHash, timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   ADMIN_SESSION_COOKIE,
   createAdminSession,
 } from "@/lib/auth";
+import { verifyPassword } from "@/lib/password";
+import { prisma } from "@/lib/prisma";
 import {
   clearFailedLogins,
   isLoginBlocked,
@@ -27,38 +27,46 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
+    const email =
+      typeof body?.email === "string"
+        ? body.email.trim().toLowerCase()
+        : "";
     const password = body?.password;
 
-    if (typeof password !== "string" || !process.env.ADMIN_PASSWORD) {
+    if (
+      !email ||
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      typeof password !== "string" ||
+      !password
+    ) {
       await recordFailedLogin(request);
 
       return NextResponse.json(
-        { error: "Invalid password." },
+        { error: "Invalid email or password." },
         { status: 401 }
       );
     }
 
-    const suppliedHash = createHash("sha256")
-      .update(password)
-      .digest();
+    const user = await prisma.user.findUnique({
+      where: { email },
+    });
 
-    const correctHash = createHash("sha256")
-      .update(process.env.ADMIN_PASSWORD)
-      .digest();
+    const validPassword =
+      user && (await verifyPassword(password, user.passwordHash));
 
-    if (!timingSafeEqual(suppliedHash, correctHash)) {
+    if (!user || !validPassword) {
       await recordFailedLogin(request);
 
       return NextResponse.json(
-        { error: "Invalid password." },
+        { error: "Invalid email or password." },
         { status: 401 }
       );
     }
 
     await clearFailedLogins(request);
 
-    const session = createAdminSession();
-
+    const session = createAdminSession(user.id);
     const response = NextResponse.json({ success: true });
 
     response.cookies.set({

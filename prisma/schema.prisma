@@ -1,3 +1,13 @@
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  projects      Project[]
+  collaborators Collaborator[]
+}
 
 generator client {
   provider = "prisma-client-js"
@@ -9,29 +19,37 @@ datasource db {
 }
 
 model Project {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
+  userId             String
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   name               String
-  projectType        String   @default("ALBUM")
+  projectType        String    @default("ALBUM")
   plannedReleaseDate DateTime?
-  status             String   @default("DRAFT")
-  roleWeightsJson    String   @default("{\"lyrics\":40,\"production\":30,\"mixing\":20,\"mastering\":10}")
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  status             String    @default("DRAFT")
+  roleWeightsJson    String    @default("{\"lyrics\":40,\"production\":30,\"mixing\":20,\"mastering\":10}")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   tracks        Track[]
   collaborators ProjectCollaborator[]
   agreements    AgreementVersion[]
   auditEvents   AuditEvent[]
+
+  @@index([userId])
 }
 
 model Collaborator {
   id         String   @id @default(cuid())
+  userId     String
+  user       User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   artistName String
   legalName  String?
   email      String?
   createdAt  DateTime @default(now())
 
   projects ProjectCollaborator[]
+
+  @@index([userId, artistName])
 }
 
 model ProjectCollaborator {
@@ -40,8 +58,8 @@ model ProjectCollaborator {
   collaboratorId String
   createdAt      DateTime @default(now())
 
-  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  collaborator  Collaborator  @relation(fields: [collaboratorId], references: [id], onDelete: Cascade)
+  project       Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  collaborator  Collaborator         @relation(fields: [collaboratorId], references: [id], onDelete: Cascade)
   contributions Contribution[]
   signatures    AgreementSignature[]
 
@@ -101,19 +119,19 @@ model AgreementSignature {
   signedAt              DateTime?
   createdAt             DateTime  @default(now())
 
-  agreementVersion  AgreementVersion    @relation(fields: [agreementVersionId], references: [id], onDelete: Cascade)
+  agreementVersion    AgreementVersion    @relation(fields: [agreementVersionId], references: [id], onDelete: Cascade)
   projectCollaborator ProjectCollaborator @relation(fields: [projectCollaboratorId], references: [id])
-  signingLink        SigningLink?
-  signedPdf          SignedAgreementPdf?
+  signingLink         SigningLink?
+  signedPdf           SignedAgreementPdf?
 }
 
 model SigningLink {
-  id          String   @id @default(cuid())
-  signatureId String   @unique
-  tokenHash   String   @unique
+  id          String    @id @default(cuid())
+  signatureId String    @unique
+  tokenHash   String    @unique
   expiresAt   DateTime?
   usedAt      DateTime?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
 
   signature AgreementSignature @relation(fields: [signatureId], references: [id], onDelete: Cascade)
 
@@ -143,11 +161,10 @@ model AuditEvent {
   agreementVersion AgreementVersion? @relation(fields: [agreementVersionId], references: [id])
 }
 
-
 model LoginAttempt {
-  identifier      String   @id
-  failedAttempts  Int      @default(0)
-  windowStartedAt DateTime @default(now())
+  identifier      String    @id
+  failedAttempts  Int       @default(0)
+  windowStartedAt DateTime  @default(now())
   blockedUntil    DateTime?
-  updatedAt       DateTime @updatedAt
+  updatedAt       DateTime  @updatedAt
 }

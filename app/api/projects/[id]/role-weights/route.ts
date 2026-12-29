@@ -1,19 +1,19 @@
-
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { getCurrentUserId } from "@/lib/auth";
 
 const ROLES = ["lyrics", "production", "mixing", "mastering"] as const;
 
 type RoleWeights = Record<(typeof ROLES)[number], number>;
 
 function validateRoleWeights(value: unknown): value is RoleWeights {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+  if (!value || typeof value!== "object" || Array.isArray(value)) {
     return false;
   }
 
   const weights = value as Record<string, unknown>;
 
-  if (Object.keys(weights).length !== ROLES.length) {
+  if (Object.keys(weights).length!== ROLES.length) {
     return false;
   }
 
@@ -21,8 +21,8 @@ function validateRoleWeights(value: unknown): value is RoleWeights {
     const weight = weights[role];
 
     if (
-      typeof weight !== "number" ||
-      !Number.isInteger(weight) ||
+      typeof weight!== "number" ||
+    !Number.isInteger(weight) ||
       weight < 0 ||
       weight > 100
     ) {
@@ -31,9 +31,9 @@ function validateRoleWeights(value: unknown): value is RoleWeights {
   }
 
   return ROLES.reduce(
-  (total, role) => total + (weights[role] as number),
-  0
-) === 100;
+    (total, role) => total + (weights[role] as number),
+    0
+  ) === 100;
 }
 
 export async function PUT(
@@ -41,6 +41,12 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
     const { id } = await params;
     const body = await request.json();
 
@@ -54,9 +60,9 @@ export async function PUT(
       );
     }
 
-    const existingProject = await prisma.project.findUnique({
-        where: { id },
-        select: { id: true, status: true },
+    const existingProject = await prisma.project.findFirst({
+      where: { id, userId },
+      select: { id: true, status: true },
     });
 
     if (!existingProject) {
@@ -67,14 +73,14 @@ export async function PUT(
     }
 
     if (existingProject.status === "ARCHIVED") {
-        return NextResponse.json(
-            { error: "Archived projects cannot be modified." },
-            { status: 409 },
-        );
+      return NextResponse.json(
+        { error: "Archived projects cannot be modified." },
+        { status: 409 }
+      );
     }
 
     const project = await prisma.project.update({
-      where: { id },
+      where: { id: existingProject.id },
       data: {
         roleWeightsJson: JSON.stringify(body.roleWeights),
       },

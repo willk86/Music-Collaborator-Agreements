@@ -1,14 +1,19 @@
-
 import { prisma } from "@/lib/prisma";
+import { getCurrentUserId } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
     const body = await request.json();
 
     const keepId =
       typeof body.keepId === "string" ? body.keepId : "";
-
     const mergeId =
       typeof body.mergeId === "string" ? body.mergeId : "";
 
@@ -20,12 +25,12 @@ export async function POST(request: Request) {
     }
 
     const result = await prisma.$transaction(async (tx) => {
-      const keep = await tx.collaborator.findUnique({
-        where: { id: keepId },
+      const keep = await tx.collaborator.findFirst({
+        where: { id: keepId, userId },
       });
 
-      const duplicate = await tx.collaborator.findUnique({
-        where: { id: mergeId },
+      const duplicate = await tx.collaborator.findFirst({
+        where: { id: mergeId, userId },
       });
 
       if (!keep || !duplicate) {
@@ -49,10 +54,28 @@ export async function POST(request: Request) {
       }
 
       const memberships = await tx.projectCollaborator.findMany({
-        where: { collaboratorId: duplicate.id },
+        where: {
+          collaboratorId: { in: [keep.id, duplicate.id] },
+          project: { userId },
+        },
+        include: {
+          project: { select: { status: true } },
+        },
       });
 
-      for (const membership of memberships) {
+      if (
+        memberships.some(
+          (membership) => membership.project.status === "ARCHIVED"
+        )
+      ) {
+        throw new Error("ARCHIVED_PROJECT");
+      }
+
+      const duplicateMemberships = memberships.filter(
+        (membership) => membership.collaboratorId === duplicate.id
+      );
+
+      for (const membership of duplicateMemberships) {
         const existingMembership =
           await tx.projectCollaborator.findUnique({
             where: {
@@ -96,9 +119,7 @@ export async function POST(request: Request) {
 
           await tx.agreementSignature.updateMany({
             where: { projectCollaboratorId: membership.id },
-            data: {
-              projectCollaboratorId: existingMembership.id,
-            },
+            data: { projectCollaboratorId: existingMembership.id },
           });
 
           await tx.projectCollaborator.delete({
@@ -113,7 +134,7 @@ export async function POST(request: Request) {
       }
 
       await tx.collaborator.update({
-        where: { id: keep.id },
+        where: { id: keep.id, userId },
         data: {
           legalName: keep.legalName || duplicate.legalName,
           email: keep.email || duplicate.email,
@@ -121,7 +142,7 @@ export async function POST(request: Request) {
       });
 
       await tx.collaborator.delete({
-        where: { id: duplicate.id },
+        where: { id: duplicate.id, userId },
       });
 
       return {
@@ -143,6 +164,8 @@ export async function POST(request: Request) {
           "The profiles have different legal names. Resolve this before merging.",
         EMAIL_CONFLICT:
           "The profiles have different email addresses. Resolve this before merging.",
+        ARCHIVED_PROJECT:
+          "These collaborator profiles are linked to an archived project. They cannot be merged.",
       };
 
       if (messages[error.message]) {
@@ -154,7 +177,6 @@ export async function POST(request: Request) {
     }
 
     console.error("Collaborator merge failed:", error);
-
     return NextResponse.json(
       { error: "Failed to merge collaborator profiles." },
       { status: 500 }

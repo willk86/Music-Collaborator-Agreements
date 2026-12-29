@@ -1,11 +1,18 @@
-
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
 async function main() {
+  const user = await prisma.user.findFirst({
+    orderBy: { createdAt: "asc" },
+  });
+
+  if (!user) {
+    throw new Error("Create an account before running the seed.");
+  }
+
   const existing = await prisma.project.findFirst({
-    where: { name: "SLS" },
+    where: { name: "SLS", userId: user.id },
   });
 
   if (existing) {
@@ -13,16 +20,15 @@ async function main() {
     return;
   }
 
-  // 1. Create the project
   const project = await prisma.project.create({
     data: {
+      userId: user.id,
       name: "SLS",
       plannedReleaseDate: new Date("2026-11-20T00:00:00.000Z"),
       status: "DRAFT",
     },
   });
 
-  // 2. Create or reuse global collaborators and add them to SLS
   const names = [
     "Yung Shugo",
     "STXPHNE",
@@ -34,12 +40,13 @@ async function main() {
 
   for (const name of names) {
     let collaborator = await prisma.collaborator.findFirst({
-      where: { artistName: name },
+      where: { artistName: name, userId: user.id },
     });
 
     if (!collaborator) {
       collaborator = await prisma.collaborator.create({
         data: {
+          userId: user.id,
           artistName: name,
         },
       });
@@ -55,7 +62,6 @@ async function main() {
     collaboratorMap[name] = membership.id;
   }
 
-  // 3. Define tracks and contribution roles
   const tracks = [
     {
       title: "golddigger",
@@ -109,7 +115,6 @@ async function main() {
     },
   ];
 
-  // 4. Create tracks and their contributions
   for (const [index, trackData] of tracks.entries()) {
     const track = await prisma.track.create({
       data: {
@@ -137,10 +142,10 @@ async function main() {
 }
 
 main()
-  .catch((error) => {
+ .catch((error) => {
     console.error(error);
     process.exit(1);
   })
-  .finally(async () => {
+ .finally(async () => {
     await prisma.$disconnect();
   });

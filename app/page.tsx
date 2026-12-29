@@ -178,14 +178,14 @@ export default function Home() {
 
         const data: Project[] = await response.json();
 
+        setProjects(data);
+
         const activeProjects = data.filter(
           (item) => item.status !== "ARCHIVED",
         );
 
-        setProjects(activeProjects);
-
         const sls = activeProjects.find((item) => item.name === "SLS");
-        const initialProject = sls || activeProjects[0] || null;
+        const initialProject = sls || activeProjects[0] || data[0] || null;
 
         setProject(initialProject);
       } catch (err) {
@@ -906,6 +906,8 @@ export default function Home() {
     }
   }
 
+  const isArchivedProject = project?.status === "ARCHIVED";
+
   if (loading) return <main style={{ padding: 40 }}>Loading...</main>;
 
   if (error && !project) {
@@ -963,14 +965,29 @@ export default function Home() {
         <p>Type: {project.projectType}</p>
         <p>Status: {project.status}</p>
 
-        <div style={{ marginTop: 24 }}>
+        {isArchivedProject && (
+          <p
+            style={{
+              padding: 12,
+              border: "1px solid #b55",
+              borderRadius: 8,
+              color: "#b55",
+              fontWeight: "bold",
+            }}
+          >
+            ARCHIVED — READ ONLY
+          </p>
+        )}
+
+        <div style={{ marginTop: 24, display: "grid", gap: 16 }}>
           <label>
-            Select project
+            Active projects
             <select
-              value={project.id}
+              value={project.status !== "ARCHIVED" ? project.id : ""}
               onChange={(e) => {
                 const selectedProject = projects.find(
-                  (item) => item.id === e.target.value,
+                  (item) =>
+                    item.id === e.target.value && item.status !== "ARCHIVED",
                 );
 
                 if (selectedProject) {
@@ -990,6 +1007,7 @@ export default function Home() {
                 marginTop: 8,
               }}
             >
+              <option value="">Select an active project</option>
               {projects
                 .filter((item) => item.status !== "ARCHIVED")
                 .map((item) => (
@@ -999,131 +1017,171 @@ export default function Home() {
                 ))}
             </select>
           </label>
+
+          <label>
+            Archived projects
+            <select
+              value={project.status === "ARCHIVED" ? project.id : ""}
+              onChange={(e) => {
+                const selectedProject = projects.find(
+                  (item) =>
+                    item.id === e.target.value && item.status === "ARCHIVED",
+                );
+
+                if (selectedProject) {
+                  setProject(selectedProject);
+                  setEditingTrackId(null);
+                  setEditingCollaboratorId(null);
+                  setError("");
+                  setSaveMessage("");
+                  setCollaboratorMessage("");
+                }
+              }}
+              style={{
+                display: "block",
+                width: "100%",
+                maxWidth: 400,
+                padding: 10,
+                marginTop: 8,
+              }}
+            >
+              <option value="">Select an archived project</option>
+              {projects
+                .filter((item) => item.status === "ARCHIVED")
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} ({item.projectType})
+                  </option>
+                ))}
+            </select>
+          </label>
         </div>
 
-        <div
-          style={{
-            marginTop: 24,
-            marginBottom: 24,
-            padding: 16,
-            border: "1px solid #b55",
-            borderRadius: 8,
-            maxWidth: 400,
-          }}
-        >
-          <h3>Delete project</h3>
+        {!isArchivedProject && (
+          <div
+            style={{
+              marginTop: 24,
+              marginBottom: 24,
+              padding: 16,
+              border: "1px solid #b55",
+              borderRadius: 8,
+              maxWidth: 400,
+            }}
+          >
+            <h3>Delete project</h3>
 
-          <p>
-            Projects with signed agreements will be archived instead of
-            permanently deleted. Their signed records and PDFs will be
-            preserved.
-          </p>
+            <p>
+              Projects with signed agreements will be archived instead of
+              permanently deleted. Their signed records and PDFs will be
+              preserved.
+            </p>
 
-          {!showDeleteConfirmation ? (
-            <button
-              type="button"
-              onClick={() => {
-                setShowDeleteConfirmation(true);
-                setDeleteConfirmationName("");
-                setDeleteProjectMessage("");
-              }}
-              style={{ padding: "8px 12px", cursor: "pointer" }}
-            >
-              Delete / archive this project
-            </button>
-          ) : (
-            <div style={{ display: "grid", gap: 10 }}>
-              <p>
-                To confirm, type the exact project name:{" "}
-                <strong>{project.name}</strong>
-              </p>
-
-              <input
-                type="text"
-                value={deleteConfirmationName}
-                onChange={(event) =>
-                  setDeleteConfirmationName(event.target.value)
-                }
-                placeholder="Project name"
-                style={{ padding: 8, width: "100%" }}
-              />
-
-              <button
-                type="button"
-                disabled={
-                  deletingProject || deleteConfirmationName !== project.name
-                }
-                onClick={async () => {
-                  setDeletingProject(true);
-                  setDeleteProjectMessage("");
-
-                  try {
-                    const response = await fetch(
-                      `/api/projects/${project.id}`,
-                      {
-                        method: "DELETE",
-                      },
-                    );
-
-                    const data = await response.json();
-
-                    if (!response.ok) {
-                      throw new Error(data.error || "Project action failed.");
-                    }
-
-                    const remainingProjects = projects.filter(
-                      (item) =>
-                        item.id !== project.id && item.status !== "ARCHIVED",
-                    );
-
-                    setProjects((current) =>
-                      current.map((item) =>
-                        item.id === project.id
-                          ? { ...item, status: "ARCHIVED" }
-                          : item,
-                      ),
-                    );
-
-                    setProject(remainingProjects[0] || null);
-                    setShowDeleteConfirmation(false);
-                    setDeleteConfirmationName("");
-
-                    setDeleteProjectMessage(
-                      data.action === "ARCHIVED"
-                        ? "Project archived. Signed agreements and PDFs were preserved."
-                        : "Project permanently deleted.",
-                    );
-                  } catch (err) {
-                    setDeleteProjectMessage(
-                      err instanceof Error
-                        ? err.message
-                        : "Failed to delete or archive project.",
-                    );
-                  } finally {
-                    setDeletingProject(false);
-                  }
-                }}
-                style={{ padding: "8px 12px", cursor: "pointer" }}
-              >
-                {deletingProject ? "Processing..." : "Confirm"}
-              </button>
-
+            {!showDeleteConfirmation ? (
               <button
                 type="button"
                 onClick={() => {
-                  setShowDeleteConfirmation(false);
+                  setShowDeleteConfirmation(true);
                   setDeleteConfirmationName("");
+                  setDeleteProjectMessage("");
                 }}
-                disabled={deletingProject}
                 style={{ padding: "8px 12px", cursor: "pointer" }}
               >
-                Cancel
+                Delete / archive this project
               </button>
-            </div>
-          )}
+            ) : (
+              <div style={{ display: "grid", gap: 10 }}>
+                <p>
+                  To confirm, type the exact project name:{" "}
+                  <strong>{project.name}</strong>
+                </p>
 
-          {deleteProjectMessage && <p>{deleteProjectMessage}</p>}
-        </div>
+                <input
+                  type="text"
+                  value={deleteConfirmationName}
+                  onChange={(event) =>
+                    setDeleteConfirmationName(event.target.value)
+                  }
+                  placeholder="Project name"
+                  style={{ padding: 8, width: "100%" }}
+                />
+
+                <button
+                  type="button"
+                  disabled={
+                    deletingProject || deleteConfirmationName !== project.name
+                  }
+                  onClick={async () => {
+                    setDeletingProject(true);
+                    setDeleteProjectMessage("");
+
+                    try {
+                      const response = await fetch(
+                        `/api/projects/${project.id}`,
+                        {
+                          method: "DELETE",
+                        },
+                      );
+
+                      const data = await response.json();
+
+                      if (!response.ok) {
+                        throw new Error(data.error || "Project action failed.");
+                      }
+
+                      const remainingProjects = projects.filter(
+                        (item) =>
+                          item.id !== project.id && item.status !== "ARCHIVED",
+                      );
+
+                      setProjects((current) =>
+                        current.map((item) =>
+                          item.id === project.id
+                            ? { ...item, status: "ARCHIVED" }
+                            : item,
+                        ),
+                      );
+
+                      setProject(remainingProjects[0] || null);
+                      setShowDeleteConfirmation(false);
+                      setDeleteConfirmationName("");
+
+                      setDeleteProjectMessage(
+                        data.action === "ARCHIVED"
+                          ? "Project archived. Signed agreements and PDFs were preserved."
+                          : "Project permanently deleted.",
+                      );
+                    } catch (err) {
+                      setDeleteProjectMessage(
+                        err instanceof Error
+                          ? err.message
+                          : "Failed to delete or archive project.",
+                      );
+                    } finally {
+                      setDeletingProject(false);
+                    }
+                  }}
+                  style={{ padding: "8px 12px", cursor: "pointer" }}
+                >
+                  {deletingProject ? "Processing..." : "Confirm"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDeleteConfirmation(false);
+                    setDeleteConfirmationName("");
+                  }}
+                  disabled={deletingProject}
+                  style={{ padding: "8px 12px", cursor: "pointer" }}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            {deleteProjectMessage && <p>{deleteProjectMessage}</p>}
+          </div>
+        )}
 
         <form
           onSubmit={async (event) => {
@@ -1205,6 +1263,13 @@ export default function Home() {
             must equal exactly 100%.
           </p>
 
+          {isArchivedProject && (
+            <p>
+              Archived projects are read-only. These percentages cannot be
+              changed.
+            </p>
+          )}
+
           {ROLES.map((role) => (
             <label key={role}>
               {role.charAt(0).toUpperCase() + role.slice(1)} (%)
@@ -1214,6 +1279,7 @@ export default function Home() {
                 max="100"
                 step="1"
                 required
+                disabled={isArchivedProject}
                 value={roleWeightsForm[role]}
                 onChange={(e) => {
                   setRoleWeightsForm((current) => ({
@@ -1240,6 +1306,7 @@ export default function Home() {
           <button
             type="submit"
             disabled={
+              isArchivedProject ||
               savingRoleWeights ||
               ROLES.reduce((sum, role) => sum + roleWeightsForm[role], 0) !==
                 100
@@ -1308,117 +1375,119 @@ export default function Home() {
       <section style={{ marginBottom: 40 }}>
         <h2>Collaborators</h2>
 
-        <div
-          style={{
-            border: "1px solid #888",
-            borderRadius: 8,
-            padding: 16,
-            marginBottom: 24,
-          }}
-        >
-          <h3>Manage global identities</h3>
-          <p>
-            Merge duplicate profiles while preserving their project memberships,
-            contributions and signatures.
-          </p>
-
-          <button
-            type="button"
-            onClick={loadGlobalCollaborators}
-            disabled={loadingGlobalCollaborators}
-            style={{ padding: "8px 12px", marginBottom: 16 }}
+        {!isArchivedProject && (
+          <div
+            style={{
+              border: "1px solid #888",
+              borderRadius: 8,
+              padding: 16,
+              marginBottom: 24,
+            }}
           >
-            {loadingGlobalCollaborators
-              ? "Loading profiles..."
-              : "Load global profiles"}
-          </button>
+            <h3>Manage global identities</h3>
+            <p>
+              Merge duplicate profiles while preserving their project
+              memberships, contributions and signatures.
+            </p>
 
-          {globalCollaborators.length > 0 && (
-            <>
-              <label style={{ display: "block", marginBottom: 12 }}>
-                Keep this profile
-                <select
-                  value={keepCollaboratorId}
-                  onChange={(e) => setKeepCollaboratorId(e.target.value)}
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    padding: 8,
-                    marginTop: 6,
-                  }}
-                >
-                  <option value="">Select profile to keep</option>
-                  {globalCollaborators.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.artistName}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <button
+              type="button"
+              onClick={loadGlobalCollaborators}
+              disabled={loadingGlobalCollaborators}
+              style={{ padding: "8px 12px", marginBottom: 16 }}
+            >
+              {loadingGlobalCollaborators
+                ? "Loading profiles..."
+                : "Load global profiles"}
+            </button>
 
-              <label style={{ display: "block", marginBottom: 16 }}>
-                Merge this profile into it
-                <select
-                  value={mergeCollaboratorId}
-                  onChange={(e) => setMergeCollaboratorId(e.target.value)}
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    padding: 8,
-                    marginTop: 6,
-                  }}
-                >
-                  <option value="">Select duplicate profile</option>
-                  {globalCollaborators
-                    .filter((item) => item.id !== keepCollaboratorId)
-                    .map((item) => (
+            {globalCollaborators.length > 0 && (
+              <>
+                <label style={{ display: "block", marginBottom: 12 }}>
+                  Keep this profile
+                  <select
+                    value={keepCollaboratorId}
+                    onChange={(e) => setKeepCollaboratorId(e.target.value)}
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      padding: 8,
+                      marginTop: 6,
+                    }}
+                  >
+                    <option value="">Select profile to keep</option>
+                    {globalCollaborators.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.artistName}
                       </option>
                     ))}
-                </select>
-              </label>
+                  </select>
+                </label>
 
-              <button
-                type="button"
-                onClick={mergeCollaborators}
-                disabled={
-                  mergingCollaborators ||
-                  !keepCollaboratorId ||
-                  !mergeCollaboratorId
-                }
-                style={{ padding: "10px 16px" }}
-              >
-                {mergingCollaborators ? "Merging..." : "Merge profiles"}
-              </button>
-            </>
-          )}
+                <label style={{ display: "block", marginBottom: 16 }}>
+                  Merge this profile into it
+                  <select
+                    value={mergeCollaboratorId}
+                    onChange={(e) => setMergeCollaboratorId(e.target.value)}
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      padding: 8,
+                      marginTop: 6,
+                    }}
+                  >
+                    <option value="">Select duplicate profile</option>
+                    {globalCollaborators
+                      .filter((item) => item.id !== keepCollaboratorId)
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.artistName}
+                        </option>
+                      ))}
+                  </select>
+                </label>
 
-          {mergeMessage && <p>{mergeMessage}</p>}
-
-          {globalCollaborators.length > 0 && (
-            <div style={{ marginTop: 20 }}>
-              <h4>Existing global profiles</h4>
-              {globalCollaborators.map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    borderTop: "1px solid #ccc",
-                    padding: "10px 0",
-                  }}
+                <button
+                  type="button"
+                  onClick={mergeCollaborators}
+                  disabled={
+                    mergingCollaborators ||
+                    !keepCollaboratorId ||
+                    !mergeCollaboratorId
+                  }
+                  style={{ padding: "10px 16px" }}
                 >
-                  <strong>{item.artistName}</strong>
-                  <p>
-                    Projects:{" "}
-                    {item.projects.length
-                      ? item.projects.map((p) => p.name).join(", ")
-                      : "None"}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+                  {mergingCollaborators ? "Merging..." : "Merge profiles"}
+                </button>
+              </>
+            )}
+
+            {mergeMessage && <p>{mergeMessage}</p>}
+
+            {globalCollaborators.length > 0 && (
+              <div style={{ marginTop: 20 }}>
+                <h4>Existing global profiles</h4>
+                {globalCollaborators.map((item) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      borderTop: "1px solid #ccc",
+                      padding: "10px 0",
+                    }}
+                  >
+                    <strong>{item.artistName}</strong>
+                    <p>
+                      Projects:{" "}
+                      {item.projects.length
+                        ? item.projects.map((p) => p.name).join(", ")
+                        : "None"}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div style={{ display: "grid", gap: 16, marginBottom: 24 }}>
           {project.collaborators.map((collaborator) => (
@@ -1438,110 +1507,118 @@ export default function Home() {
 
               {collaborator.email && <p>Email: {collaborator.email}</p>}
 
-              <button
-                onClick={() => editCollaborator(collaborator)}
-                style={{ padding: "8px 12px", marginTop: 8 }}
-              >
-                Edit collaborator
-              </button>
-              <button
-                onClick={() => removeCollaborator(collaborator)}
-                style={{
-                  padding: "8px 12px",
-                  marginTop: 8,
-                  marginLeft: 8,
-                  color: "#b00020",
-                }}
-              >
-                Remove from project
-              </button>
+              {!isArchivedProject && (
+                <>
+                  <button
+                    onClick={() => editCollaborator(collaborator)}
+                    style={{ padding: "8px 12px", marginTop: 8 }}
+                  >
+                    Edit collaborator
+                  </button>
+                  <button
+                    onClick={() => removeCollaborator(collaborator)}
+                    style={{
+                      padding: "8px 12px",
+                      marginTop: 8,
+                      marginLeft: 8,
+                      color: "#b00020",
+                    }}
+                  >
+                    Remove from project
+                  </button>
+                </>
+              )}
             </div>
           ))}
         </div>
 
-        <h3>
-          {editingCollaboratorId ? "Edit collaborator" : "Add collaborator"}
-        </h3>
+        {!isArchivedProject && (
+          <>
+            <h3>
+              {editingCollaboratorId ? "Edit collaborator" : "Add collaborator"}
+            </h3>
 
-        <form
-          onSubmit={saveCollaborator}
-          style={{
-            display: "grid",
-            gap: 12,
-            maxWidth: 450,
-          }}
-        >
-          <label>
-            Artist name *
-            <input
-              required
-              value={collaboratorForm.artistName}
-              onChange={(e) =>
-                setCollaboratorForm((current) => ({
-                  ...current,
-                  artistName: e.target.value,
-                }))
-              }
-              placeholder="e.g. Yung Shugo"
-              style={{ display: "block", width: "100%", padding: 8 }}
-            />
-          </label>
-
-          <label>
-            Legal name
-            <input
-              value={collaboratorForm.legalName}
-              onChange={(e) =>
-                setCollaboratorForm((current) => ({
-                  ...current,
-                  legalName: e.target.value,
-                }))
-              }
-              placeholder="Full legal name"
-              style={{ display: "block", width: "100%", padding: 8 }}
-            />
-          </label>
-
-          <label>
-            Email
-            <input
-              type="email"
-              value={collaboratorForm.email}
-              onChange={(e) =>
-                setCollaboratorForm((current) => ({
-                  ...current,
-                  email: e.target.value,
-                }))
-              }
-              placeholder="collaborator@example.com"
-              style={{ display: "block", width: "100%", padding: 8 }}
-            />
-          </label>
-
-          <div style={{ display: "flex", gap: 12 }}>
-            <button
-              type="submit"
-              disabled={savingCollaborator}
-              style={{ padding: "10px 16px" }}
+            <form
+              onSubmit={saveCollaborator}
+              style={{
+                display: "grid",
+                gap: 12,
+                maxWidth: 450,
+              }}
             >
-              {savingCollaborator
-                ? "Saving..."
-                : editingCollaboratorId
-                  ? "Save collaborator"
-                  : "Add collaborator"}
-            </button>
+              <label>
+                Artist name *
+                <input
+                  required
+                  value={collaboratorForm.artistName}
+                  onChange={(e) =>
+                    setCollaboratorForm((current) => ({
+                      ...current,
+                      artistName: e.target.value,
+                    }))
+                  }
+                  placeholder="e.g. Yung Shugo"
+                  style={{ display: "block", width: "100%", padding: 8 }}
+                />
+              </label>
 
-            {editingCollaboratorId && (
-              <button
-                type="button"
-                onClick={cancelCollaboratorEdit}
-                style={{ padding: "10px 16px" }}
-              >
-                Cancel
-              </button>
-            )}
-          </div>
-        </form>
+              <label>
+                Legal name
+                <input
+                  value={collaboratorForm.legalName}
+                  onChange={(e) =>
+                    setCollaboratorForm((current) => ({
+                      ...current,
+                      legalName: e.target.value,
+                    }))
+                  }
+                  placeholder="Full legal name"
+                  style={{ display: "block", width: "100%", padding: 8 }}
+                />
+              </label>
+
+              <label>
+                Email
+                <input
+                  type="email"
+                  value={collaboratorForm.email}
+                  onChange={(e) =>
+                    setCollaboratorForm((current) => ({
+                      ...current,
+                      email: e.target.value,
+                    }))
+                  }
+                  placeholder="collaborator@example.com"
+                  style={{ display: "block", width: "100%", padding: 8 }}
+                />
+              </label>
+
+              <div style={{ display: "flex", gap: 12 }}>
+                <button
+                  type="submit"
+                  disabled={savingCollaborator}
+                  style={{ padding: "10px 16px" }}
+                >
+                  {savingCollaborator
+                    ? "Saving..."
+                    : editingCollaboratorId
+                      ? "Save collaborator"
+                      : "Add collaborator"}
+                </button>
+
+                {editingCollaboratorId && (
+                  <button
+                    type="button"
+                    onClick={cancelCollaboratorEdit}
+                    style={{ padding: "10px 16px" }}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </form>
+          </>
+        )}
 
         {collaboratorMessage && (
           <p style={{ color: "green" }}>{collaboratorMessage}</p>
@@ -1566,14 +1643,18 @@ export default function Home() {
           Create and manage versioned collaboration agreements for this project.
         </p>
 
-        <button
-          type="button"
-          onClick={createAgreement}
-          disabled={creatingAgreement || loadingAgreements}
-          style={{ padding: "10px 16px", marginBottom: 16 }}
-        >
-          {creatingAgreement ? "Creating draft..." : "Generate agreement draft"}
-        </button>
+        {!isArchivedProject && (
+          <button
+            type="button"
+            onClick={createAgreement}
+            disabled={creatingAgreement || loadingAgreements}
+            style={{ padding: "10px 16px", marginBottom: 16 }}
+          >
+            {creatingAgreement
+              ? "Creating draft..."
+              : "Generate agreement draft"}
+          </button>
+        )}
 
         {agreementMessage && (
           <p style={{ color: "green" }}>{agreementMessage}</p>
@@ -1739,40 +1820,42 @@ export default function Home() {
       <section>
         <h2>Tracks</h2>
 
-        <form
-          onSubmit={createTrack}
-          style={{
-            display: "grid",
-            gap: 12,
-            maxWidth: 450,
-            marginBottom: 24,
-          }}
-        >
-          <label>
-            Track title
-            <input
-              value={newTrackTitle}
-              onChange={(e) => setNewTrackTitle(e.target.value)}
-              required
-              placeholder="Enter track title"
-              style={{ display: "block", width: "100%", padding: 10 }}
-            />
-          </label>
+        {!isArchivedProject && (
+          <form
+            onSubmit={createTrack}
+            style={{
+              display: "grid",
+              gap: 12,
+              maxWidth: 450,
+              marginBottom: 24,
+            }}
+          >
+            <label>
+              Track title
+              <input
+                value={newTrackTitle}
+                onChange={(e) => setNewTrackTitle(e.target.value)}
+                required
+                placeholder="Enter track title"
+                style={{ display: "block", width: "100%", padding: 10 }}
+              />
+            </label>
 
-          <label>
-            Artist display name
-            <input
-              value={newTrackArtistDisplayName}
-              onChange={(e) => setNewTrackArtistDisplayName(e.target.value)}
-              placeholder={project.name}
-              style={{ display: "block", width: "100%", padding: 10 }}
-            />
-          </label>
+            <label>
+              Artist display name
+              <input
+                value={newTrackArtistDisplayName}
+                onChange={(e) => setNewTrackArtistDisplayName(e.target.value)}
+                placeholder={project.name}
+                style={{ display: "block", width: "100%", padding: 10 }}
+              />
+            </label>
 
-          <button type="submit" disabled={creatingTrack}>
-            {creatingTrack ? "Creating..." : "Add track"}
-          </button>
-        </form>
+            <button type="submit" disabled={creatingTrack}>
+              {creatingTrack ? "Creating..." : "Add track"}
+            </button>
+          </form>
+        )}
 
         <div style={{ display: "grid", gap: 24 }}>
           {project.tracks.map((track) => {
@@ -1787,7 +1870,7 @@ export default function Home() {
               (sum, share) => sum + share,
               0,
             );
-            const isEditing = editingTrackId === track.id;
+            const isEditing = !isArchivedProject && editingTrackId === track.id;
 
             return (
               <article
@@ -1984,16 +2067,18 @@ export default function Home() {
                       ))}
                     </div>
 
-                    <button
-                      onClick={() => {
-                        setError("");
-                        setSaveMessage("");
-                        setEditingTrackId(track.id);
-                      }}
-                      style={{ padding: "10px 16px", marginTop: 20 }}
-                    >
-                      Edit track
-                    </button>
+                    {!isArchivedProject && (
+                      <button
+                        onClick={() => {
+                          setError("");
+                          setSaveMessage("");
+                          setEditingTrackId(track.id);
+                        }}
+                        style={{ padding: "10px 16px", marginTop: 20 }}
+                      >
+                        Edit track
+                      </button>
+                    )}
                   </>
                 )}
               </article>

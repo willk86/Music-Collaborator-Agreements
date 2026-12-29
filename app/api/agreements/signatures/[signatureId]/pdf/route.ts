@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getCurrentUserId } from "@/lib/auth";
 import {
   downloadSignedPdf,
   uploadSignedPdf,
@@ -18,11 +19,27 @@ export async function GET(
   context: RouteContext
 ) {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json(
+        { error: "Unauthorized." },
+        { status: 401 }
+      );
+    }
+
     const { signatureId } = await context.params;
 
-    const archivedPdf = await prisma.signedAgreementPdf.findUnique({
+    const archivedPdf = await prisma.signedAgreementPdf.findFirst({
       where: {
         signatureId,
+        signature: {
+          agreementVersion: {
+            project: {
+              userId,
+            },
+          },
+        },
       },
     });
 

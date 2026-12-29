@@ -1,16 +1,20 @@
 import { prisma } from "@/lib/prisma";
+import { getCurrentUserId } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
     const body = await request.json();
 
     const projectId =
       typeof body.projectId === "string" ? body.projectId.trim() : "";
-
-    const title =
-      typeof body.title === "string" ? body.title.trim() : "";
-
+    const title = typeof body.title === "string" ? body.title.trim() : "";
     const artistDisplayName =
       typeof body.artistDisplayName === "string"
         ? body.artistDisplayName.trim()
@@ -23,32 +27,24 @@ export async function POST(request: Request) {
       );
     }
 
-    const project = await prisma.project.findUnique({
-        where: { id: projectId },
-        select: { id: true, status: true },
+    const project = await prisma.project.findFirst({
+      where: { id: projectId, userId },
+      select: { id: true, status: true },
     });
 
     if (!project) {
-      return NextResponse.json(
-        { error: "Project not found." },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
 
     if (project.status === "ARCHIVED") {
-        return NextResponse.json(
-            { error: "Archived projects cannot be modified." },
-            { status: 409 },
-        );
+      return NextResponse.json(
+        { error: "Archived projects cannot be modified." },
+        { status: 409 }
+      );
     }
 
     const existingTrack = await prisma.track.findUnique({
-      where: {
-        projectId_title: {
-          projectId,
-          title,
-        },
-      },
+      where: { projectId_title: { projectId, title } },
     });
 
     if (existingTrack) {
@@ -75,9 +71,7 @@ export async function POST(request: Request) {
         contributions: {
           include: {
             projectCollaborator: {
-              include: {
-                collaborator: true,
-              },
+              include: { collaborator: true },
             },
           },
         },
@@ -85,15 +79,11 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json(
-      {
-        ...track,
-        contributions: [],
-      },
+      { ...track, contributions: [] },
       { status: 201 }
     );
   } catch (error) {
     console.error("Track creation failed:", error);
-
     return NextResponse.json(
       { error: "Failed to create track." },
       { status: 500 }

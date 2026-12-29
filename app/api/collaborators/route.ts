@@ -1,25 +1,28 @@
-
 import { prisma } from "@/lib/prisma";
+import { getCurrentUserId } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 export async function GET() {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
     const collaborators = await prisma.collaborator.findMany({
+      where: { userId },
       include: {
         projects: {
+          where: { project: { userId } },
           include: {
             project: {
-              select: {
-                id: true,
-                name: true,
-              },
+              select: { id: true, name: true },
             },
           },
         },
       },
-      orderBy: {
-        artistName: "asc",
-      },
+      orderBy: { artistName: "asc" },
     });
 
     return NextResponse.json(
@@ -35,9 +38,9 @@ export async function GET() {
       }))
     );
   } catch (error) {
-    console.error("Failed to fetch global collaborators:", error);
+    console.error("Failed to fetch collaborators:", error);
     return NextResponse.json(
-      { error: "Failed to fetch global collaborators." },
+      { error: "Failed to fetch collaborators." },
       { status: 500 }
     );
   }
@@ -45,6 +48,12 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
     const body = await request.json();
 
     const artistName =
@@ -71,14 +80,16 @@ export async function POST(request: Request) {
     }
 
     const result = await prisma.$transaction(async (tx) => {
-      const project = await tx.project.findUnique({
-        where: { id: projectId },
+      const project = await tx.project.findFirst({
+        where: { id: projectId, userId },
+        select: { id: true, status: true },
       });
 
       if (!project) throw new Error("PROJECT_NOT_FOUND");
+      if (project.status === "ARCHIVED") throw new Error("PROJECT_ARCHIVED");
 
       const matches = await tx.collaborator.findMany({
-        where: { artistName },
+        where: { userId, artistName },
       });
 
       if (matches.length > 1) {
@@ -89,14 +100,18 @@ export async function POST(request: Request) {
 
       if (collaborator) {
         if (
-          (legalName && collaborator.legalName && legalName !== collaborator.legalName) ||
-          (email && collaborator.email && email.toLowerCase() !== collaborator.email.toLowerCase())
+          (legalName &&
+            collaborator.legalName &&
+            legalName !== collaborator.legalName) ||
+          (email &&
+            collaborator.email &&
+            email.toLowerCase() !== collaborator.email.toLowerCase())
         ) {
           throw new Error("COLLABORATOR_DETAILS_CONFLICT");
         }
 
         collaborator = await tx.collaborator.update({
-          where: { id: collaborator.id },
+          where: { id: collaborator.id, userId },
           data: {
             legalName: collaborator.legalName || legalName || null,
             email: collaborator.email || email || null,
@@ -105,6 +120,7 @@ export async function POST(request: Request) {
       } else {
         collaborator = await tx.collaborator.create({
           data: {
+            userId,
             artistName,
             legalName: legalName || null,
             email: email || null,
@@ -124,10 +140,7 @@ export async function POST(request: Request) {
       if (existing) throw new Error("ALREADY_IN_PROJECT");
 
       const membership = await tx.projectCollaborator.create({
-        data: {
-          projectId,
-          collaboratorId: collaborator.id,
-        },
+        data: { projectId, collaboratorId: collaborator.id },
       });
 
       return {
@@ -143,9 +156,12 @@ export async function POST(request: Request) {
     if (error instanceof Error) {
       const messages: Record<string, string> = {
         PROJECT_NOT_FOUND: "Project not found.",
+        PROJECT_ARCHIVED: "Archived projects are read-only.",
         ALREADY_IN_PROJECT: "This collaborator is already in the project.",
-        AMBIGUOUS_COLLABORATOR: "Multiple global profiles have this artist name. Merge or resolve them first.",
-        COLLABORATOR_DETAILS_CONFLICT: "The existing profile has conflicting legal name or email details.",
+        AMBIGUOUS_COLLABORATOR:
+          "Multiple collaborator profiles have this artist name. Resolve them first.",
+        COLLABORATOR_DETAILS_CONFLICT:
+          "The existing profile has conflicting legal name or email details.",
       };
 
       if (messages[error.message]) {

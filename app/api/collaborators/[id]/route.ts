@@ -1,5 +1,5 @@
-
 import { prisma } from "@/lib/prisma";
+import { getCurrentUserId } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 export async function PUT(
@@ -7,31 +7,27 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
     const { id } = await params;
     const body = await request.json();
 
     const artistName =
       typeof body.artistName === "string" ? body.artistName.trim() : "";
-
     const legalName =
       typeof body.legalName === "string" ? body.legalName.trim() : "";
-
     const email =
       typeof body.email === "string" ? body.email.trim() : "";
-
     const projectId =
       typeof body.projectId === "string" ? body.projectId : "";
 
-    if (!artistName) {
+    if (!artistName || !projectId) {
       return NextResponse.json(
-        { error: "Artist name is required." },
-        { status: 400 }
-      );
-    }
-
-    if (!projectId) {
-      return NextResponse.json(
-        { error: "Project ID is required." },
+        { error: "Artist name and project ID are required." },
         { status: 400 }
       );
     }
@@ -47,9 +43,12 @@ export async function PUT(
       where: {
         id,
         projectId,
+        project: { userId },
+        collaborator: { userId },
       },
       include: {
         collaborator: true,
+        project: { select: { status: true } },
       },
     });
 
@@ -60,8 +59,16 @@ export async function PUT(
       );
     }
 
+    if (membership.project.status === "ARCHIVED") {
+      return NextResponse.json(
+        { error: "Archived projects are read-only." },
+        { status: 409 }
+      );
+    }
+
     const duplicateName = await prisma.collaborator.findFirst({
       where: {
+        userId,
         artistName,
         NOT: { id: membership.collaboratorId },
       },
@@ -71,16 +78,14 @@ export async function PUT(
       return NextResponse.json(
         {
           error:
-            "Another global collaborator already uses this artist name. Resolve that identity before changing the name.",
+            "Another collaborator already uses this artist name. Resolve that identity before changing the name.",
         },
         { status: 409 }
       );
     }
 
     const updated = await prisma.collaborator.update({
-      where: {
-        id: membership.collaboratorId,
-      },
+      where: { id: membership.collaboratorId, userId },
       data: {
         artistName,
         legalName: legalName || null,
@@ -96,7 +101,6 @@ export async function PUT(
     });
   } catch (error) {
     console.error("Collaborator update failed:", error);
-
     return NextResponse.json(
       { error: "Could not update collaborator." },
       { status: 500 }
@@ -109,6 +113,12 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
     const { id } = await params;
     const { searchParams } = new URL(request.url);
     const projectId = searchParams.get("projectId");
@@ -124,15 +134,16 @@ export async function DELETE(
       where: {
         id,
         projectId,
+        project: { userId },
+        collaborator: { userId },
       },
       include: {
+        project: { select: { status: true } },
         signatures: {
           include: {
             agreementVersion: {
               include: {
-                signatures: {
-                  select: { signedAt: true },
-                },
+                signatures: { select: { signedAt: true } },
               },
             },
           },
@@ -144,6 +155,13 @@ export async function DELETE(
       return NextResponse.json(
         { error: "Collaborator not found in this project." },
         { status: 404 }
+      );
+    }
+
+    if (membership.project.status === "ARCHIVED") {
+      return NextResponse.json(
+        { error: "Archived projects are read-only." },
+        { status: 409 }
       );
     }
 
@@ -165,9 +183,7 @@ export async function DELETE(
 
     await prisma.$transaction(async (tx) => {
       await tx.agreementSignature.deleteMany({
-        where: {
-          projectCollaboratorId: id,
-        },
+        where: { projectCollaboratorId: id },
       });
 
       await tx.projectCollaborator.delete({
@@ -181,7 +197,6 @@ export async function DELETE(
     });
   } catch (error) {
     console.error("Collaborator removal failed:", error);
-
     return NextResponse.json(
       { error: "Could not remove collaborator from this project." },
       { status: 500 }

@@ -1,4 +1,4 @@
-
+import { getCurrentUserId } from "@/lib/auth";
 import {
   createHash,
   randomBytes,
@@ -23,16 +23,16 @@ function parseRoleWeights(json: string): RoleWeights {
   const weights = JSON.parse(json);
 
   if (
-    !weights ||
-    typeof weights !== "object" ||
+   !weights ||
+    typeof weights!== "object" ||
     ROLES.some(
       (role) =>
-        typeof weights[role] !== "number" ||
-        !Number.isInteger(weights[role]) ||
+        typeof weights[role]!== "number" ||
+       !Number.isInteger(weights[role]) ||
         weights[role] < 0 ||
         weights[role] > 100
     ) ||
-    ROLES.reduce((total, role) => total + weights[role], 0) !== 100
+    ROLES.reduce((total, role) => total + weights[role], 0)!== 100
   ) {
     throw new Error("Project role weights must be valid percentages totaling 100.");
   }
@@ -69,9 +69,17 @@ function calculateTrackSplits(
   return totals;
 }
 
-
 export async function GET(request: Request) {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json(
+        { error: "Unauthorized." },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const projectId = searchParams.get("projectId");
 
@@ -79,6 +87,18 @@ export async function GET(request: Request) {
       return NextResponse.json(
         { error: "Project ID is required." },
         { status: 400 }
+      );
+    }
+
+    const project = await prisma.project.findFirst({
+      where: { id: projectId, userId },
+      select: { id: true },
+    });
+
+    if (!project) {
+      return NextResponse.json(
+        { error: "Project not found." },
+        { status: 404 }
       );
     }
 
@@ -111,13 +131,21 @@ export async function GET(request: Request) {
   }
 }
 
-
 export async function POST(request: Request) {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json(
+        { error: "Unauthorized." },
+        { status: 401 }
+      );
+    }
+
     const body = await request.json();
 
     const projectId =
-      typeof body.projectId === "string" ? body.projectId.trim() : "";
+      typeof body.projectId === "string"? body.projectId.trim() : "";
 
     if (!projectId) {
       return NextResponse.json(
@@ -129,8 +157,8 @@ export async function POST(request: Request) {
     const baseUrl = new URL(request.url).origin;
 
     const agreementResult = await prisma.$transaction(async (tx) => {
-      const project = await tx.project.findUnique({
-        where: { id: projectId },
+      const project = await tx.project.findFirst({
+        where: { id: projectId, userId },
         include: {
           collaborators: {
             include: {
@@ -159,28 +187,16 @@ export async function POST(request: Request) {
         throw new Error("PROJECT_NOT_FOUND");
       }
 
-      if (project.status === "ARCHIVED") {
-        throw new Error("PROJECT_ARCHIVED");
-      }
-
-      if (project.tracks.length === 0) {
-        throw new Error("PROJECT_HAS_NO_TRACKS");
-      }
-
-      if (project.collaborators.length === 0) {
-        throw new Error("PROJECT_HAS_NO_COLLABORATORS");
-      }
-
       const projectMembershipIds = new Set(
         project.collaborators.map((membership) => membership.id)
       );
 
       const roleWeights = parseRoleWeights(project.roleWeightsJson);
-      
+
       const tracks = project.tracks.map((track) => {
         for (const contribution of track.contributions) {
           if (
-            !projectMembershipIds.has(
+          !projectMembershipIds.has(
               contribution.projectCollaboratorId
             )
           ) {
@@ -197,7 +213,7 @@ export async function POST(request: Request) {
 
         const missingRoles = ROLES.filter(
           (role) =>
-            !track.contributions.some(
+          !track.contributions.some(
               (contribution) => contribution.role === role
             )
         );
@@ -254,7 +270,7 @@ export async function POST(request: Request) {
           name: project.name,
           projectType: project.projectType,
           plannedReleaseDate:
-            project.plannedReleaseDate?.toISOString() ?? null,
+            project.plannedReleaseDate?.toISOString()?? null,
         },
         collaborators,
         tracks,
@@ -270,8 +286,8 @@ export async function POST(request: Request) {
       const snapshotJson = JSON.stringify(snapshot);
 
       const contentHash = createHash("sha256")
-        .update(snapshotJson)
-        .digest("hex");
+      .update(snapshotJson)
+      .digest("hex");
 
       const previousVersion = await tx.agreementVersion.findFirst({
         where: { projectId },
@@ -279,7 +295,7 @@ export async function POST(request: Request) {
         select: { version: true },
       });
 
-      const nextVersion = (previousVersion?.version ?? 0) + 1;
+      const nextVersion = (previousVersion?.version?? 0) + 1;
 
       const expiresAt = new Date(
         Date.now() +
@@ -305,8 +321,8 @@ export async function POST(request: Request) {
               const token = randomBytes(32).toString("hex");
 
               const tokenHash = createHash("sha256")
-                .update(token)
-                .digest("hex");
+              .update(token)
+              .digest("hex");
 
               signingLinks.push({
                 projectCollaboratorId: membership.id,
@@ -332,10 +348,7 @@ export async function POST(request: Request) {
               };
             }),
           },
-        },
-        include: {
-          signatures: true,
-        },
+          },
       });
 
       await tx.auditEvent.create({
@@ -361,14 +374,14 @@ export async function POST(request: Request) {
 
     return NextResponse.json(
       {
-        ...agreementResult.agreement,
+      ...agreementResult.agreement,
         signingLinks: agreementResult.signingLinks,
       },
       { status: 201 }
     );
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : "Unknown error";
+      error instanceof Error? error.message : "Unknown error";
 
     if (message === "PROJECT_NOT_FOUND") {
       return NextResponse.json(

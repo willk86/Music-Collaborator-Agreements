@@ -1,6 +1,6 @@
-
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { getCurrentUserId } from "@/lib/auth";
 
 const VALID_ROLES = ["lyrics", "production", "mixing", "mastering"];
 
@@ -9,9 +9,14 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
     const { id } = await params;
     const body = await request.json();
-
     const { artistDisplayName, contributions } = body;
 
     if (
@@ -37,8 +42,16 @@ export async function PUT(
       }
     }
 
-    const track = await prisma.track.findUnique({
-      where: { id },
+    const track = await prisma.track.findFirst({
+      where: {
+        id,
+        project: { userId },
+      },
+      include: {
+        project: {
+          select: { status: true },
+        },
+      },
     });
 
     if (!track) {
@@ -48,24 +61,12 @@ export async function PUT(
       );
     }
 
-    const project = await prisma.project.findUnique({
-  where: { id: track.projectId },
-  select: { status: true },
-});
-
-if (!project) {
-  return NextResponse.json(
-    { error: "Project not found." },
-    { status: 404 },
-  );
-}
-
-if (project.status === "ARCHIVED") {
-  return NextResponse.json(
-    { error: "Archived projects cannot be modified." },
-    { status: 409 },
-  );
-}
+    if (track.project.status === "ARCHIVED") {
+      return NextResponse.json(
+        { error: "Archived projects cannot be modified." },
+        { status: 409 }
+      );
+    }
 
     const memberships = await prisma.projectCollaborator.findMany({
       where: {

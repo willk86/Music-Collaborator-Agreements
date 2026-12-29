@@ -1,5 +1,5 @@
-
 import { prisma } from "@/lib/prisma";
+import { getCurrentUserId } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 const PROJECT_TYPES = ["ALBUM", "EP", "SINGLE", "OTHER"];
@@ -39,7 +39,14 @@ function formatProject(project: any) {
 
 export async function GET() {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
     const projects = await prisma.project.findMany({
+      where: { userId },
       include: {
         collaborators: {
           include: {
@@ -77,6 +84,12 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const userId = await getCurrentUserId();
+
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
     const body = await request.json();
 
     const name =
@@ -117,6 +130,7 @@ export async function POST(request: Request) {
 
     const project = await prisma.project.create({
       data: {
+        userId,
         name,
         projectType,
         plannedReleaseDate,

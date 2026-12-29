@@ -48,3 +48,6 @@ next-env.d.ts
 
 # Private signed agreement PDFs
 /private/
+
+# Ignore backup files of the development database
+/prisma/dev.db.backup-*

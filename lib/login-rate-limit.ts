@@ -7,16 +7,22 @@ const WINDOW_MS = 15 * 60 * 1000;
 const LOCKOUT_MS = 15 * 60 * 1000;
 const RECORD_RETENTION_MS = 24 * 60 * 60 * 1000;
 
-function getIdentifier(_request: NextRequest) {
+function getIdentifier(request: NextRequest) {
   const secret = process.env.AUTH_SECRET;
 
   if (!secret) {
     throw new Error("AUTH_SECRET is not configured.");
   }
 
+  // Prefer the direct client-IP header set by the hosting platform.
+  const ip =
+    request.headers.get("x-real-ip")?.trim() ||
+    request.headers.get("x-forwarded-for")?.split(",")?.[0]?.trim() ||
+    "unknown";
+
   return createHmac("sha256", secret)
-    .update("shared-login-limit")
-    .digest("hex");
+   .update(`login-limit:${ip}`)
+   .digest("hex");
 }
 
 export async function isLoginBlocked(request: NextRequest) {
@@ -50,7 +56,7 @@ export async function recordFailedLogin(request: NextRequest) {
     });
 
     if (
-      !existing ||
+     !existing ||
       now.getTime() - existing.windowStartedAt.getTime() >= WINDOW_MS
     ) {
       await tx.loginAttempt.upsert({
@@ -78,7 +84,7 @@ export async function recordFailedLogin(request: NextRequest) {
         failedAttempts,
         blockedUntil:
           failedAttempts >= MAX_ATTEMPTS
-            ? new Date(now.getTime() + LOCKOUT_MS)
+           ? new Date(now.getTime() + LOCKOUT_MS)
             : null,
       },
     });
