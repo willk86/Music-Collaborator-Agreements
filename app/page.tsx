@@ -914,16 +914,99 @@ export default function Home() {
     return <main style={{ padding: 40 }}>Error: {error}</main>;
   }
 
-  if (!project) {
-    return (
-      <main style={{ padding: 40 }}>
-        <h1>Collaborator Agreements</h1>
-        <p>No active projects. Create a project to get started.</p>
-        <button type="button" onClick={() => window.location.reload()}>
-          Refresh
+if (!project) {
+  return (
+    <main
+      style={{ maxWidth: 1000, margin: "0 auto", padding: "40px 20px" }}
+    >
+      <header
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 16,
+          marginBottom: 40,
+        }}
+      >
+        <h1 style={{ fontSize: 32 }}>Collaborator Agreements</h1>
+
+        <button
+          type="button"
+          onClick={async () => {
+            await fetch("/api/auth/logout", { method: "POST" });
+            window.location.assign("/login");
+          }}
+          style={{ padding: "10px 16px", cursor: "pointer" }}
+        >
+          Log out
         </button>
-      </main>
-    );
+      </header>
+
+      <section
+        style={{
+          maxWidth: 500,
+          padding: 24,
+          border: "1px solid #888",
+          borderRadius: 8,
+        }}
+      >
+        <h2 style={{ fontSize: 22, marginBottom: 12 }}>
+          Your workspace is ready
+        </h2>
+
+        <p style={{ marginBottom: 20 }}>
+          No projects yet. Create your first project to get started.
+        </p>
+
+        <form
+          onSubmit={createProject}
+          style={{ display: "grid", gap: 12 }}
+        >
+          <label>
+            Project name
+            <input
+              required
+              value={newProjectName}
+              onChange={(e) => setNewProjectName(e.target.value)}
+              placeholder="e.g. My Next EP"
+              style={{
+                display: "block",
+                width: "100%",
+                padding: 8,
+                marginTop: 6,
+              }}
+            />
+          </label>
+
+          <label>
+            Project type
+            <select
+              value={newProjectType}
+              onChange={(e) => setNewProjectType(e.target.value)}
+              style={{
+                display: "block",
+                width: "100%",
+                padding: 8,
+                marginTop: 6,
+              }}
+            >
+              <option value="ALBUM">Album</option>
+              <option value="EP">EP</option>
+              <option value="SINGLE">Single</option>
+              <option value="OTHER">Other</option>
+            </select>
+          </label>
+
+          <button type="submit" disabled={creatingProject}>
+            {creatingProject? "Creating..." : "Create project"}
+          </button>
+        </form>
+
+        {projectMessage && <p>{projectMessage}</p>}
+        {error && <p style={{ color: "red" }}>{error}</p>}
+      </section>
+    </main>
+  );
   }
 
   return (
@@ -941,10 +1024,11 @@ export default function Home() {
             justifyContent: "space-between",
             alignItems: "center",
             gap: 16,
-            marginBottom: 24,
           }}
         >
-          <h1 style={{ fontSize: 32 }}>Collaborator Agreements</h1>
+          <div>
+            <h1 style={{ fontSize: 32 }}>Collaborator Agreements</h1>
+          </div>
 
           <button
             type="button"
