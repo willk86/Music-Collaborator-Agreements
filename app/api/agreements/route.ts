@@ -349,6 +349,19 @@ export async function POST(request: Request) {
             }),
           },
           },
+  include: {
+    signatures: {
+      orderBy: { createdAt: "asc" },
+      include: {
+        signedPdf: {
+          select: {
+            fileName: true,
+            createdAt: true,
+          },
+        },
+      },
+    },
+  },
       });
 
       await tx.auditEvent.create({
